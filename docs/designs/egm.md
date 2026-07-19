@@ -140,7 +140,7 @@ sessions are a non-goal.
 | `egm-branch.sh` | `ensure <feature>` / `check <feature>` | branch name / collision report | `0` ok, `1` collision, `2` dirty tree or bad trunk |
 | `egm-verify.sh` | `run <key>` | the command echoed, then its output | `0` pass, `1` fail, `3` **needs confirmation** (see below), `4` key missing |
 | `egm-diff.sh` | `write <out-path>` / `treehash` | path written / tree hash | `0` ok, `1` git error |
-| `egm-cap.sh` | `get <name>` / `inc <name>` / `reset <name>` | current count | `0` ok, `1` at/over cap |
+| `egm-cap.sh` | `get <name>` / `inc <name> <limit>` / `reset <name>` | current count | `0` ok, `1` at/over cap |
 
 - **`trunk`** comes from `.egm/config` (`trunk: main` by default). `base` is
   always `merge-base(trunk, HEAD)` — one definition, everywhere.
@@ -149,10 +149,18 @@ sessions are a non-goal.
   `confirmed`; the *Elephant* then raises `AskUserQuestion`, and on approval calls
   `egm-verify confirm <key>` to record the hash. The confirmation is therefore a
   **discipline** with a deterministic hand-off, not a structural gate.
-- **`egm-diff`** runs `git add -N` (to include new files), diffs, then resets the
-  intent-to-add entries so the tree is exactly as it was. It also records the
-  worktree tree hash; `build` **refuses to commit if the tree hash changed since
-  review**, binding the reviewed bytes to the committed bytes.
+- **`egm-diff`** builds a **throwaway index** (`GIT_INDEX_FILE`) from HEAD +
+  `add -A` and diffs against that, so new files appear in the diff while the real
+  index is never touched. (The original `git add -N` + reset plan was dropped: it
+  mutates the real index and can collide with the subsequent commit.) It also
+  emits the worktree tree hash; `build` **refuses to commit if the tree hash
+  changed since review**, binding reviewed bytes to committed bytes (D8).
+  **Requires** `.egm/active`, `.egm/state.json`, `.egm/review/` to be git-ignored
+  (done by `init`) — otherwise review artifacts fold into the tree hash and make
+  it self-referential.
+- **`egm-cap`** takes the limit explicitly (`inc <name> <limit>`) so the policy
+  (3 for design revisions, 5 for code review) lives in the command that owns the
+  loop rather than hidden in the script.
 - **"Fails loudly"**: a missing `.egm/config` key (`egm-verify` exit 4) **halts the
   step** and surfaces at the human gate as verification-incomplete. It never
   silently continues.
