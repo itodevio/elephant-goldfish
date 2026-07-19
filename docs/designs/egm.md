@@ -463,7 +463,13 @@ Files: `README.md`.
 - **README accuracy is unverified**; `drift` checks existence, not correctness.
 
 ### Implementation-time confirmations
-- **C1 — Command namespace:** Step 8. *Fallback:* rename command files.
+- **C1 — ✅ resolved.** Plugin commands surface namespaced as `/egm:<name>`
+  (`/egm:init`, `/egm:design` both dispatched). Verified end-to-end on a trial
+  repo: discovery found the relevant modules unprompted, source writes were
+  refused mid-design, three reviewer verdicts landed in `.egm/review/` across two
+  rounds, and approval flipped `status: approved`, disarmed the marker, and
+  committed with a contiguous `EGM-Feature`/`EGM-Step: 0` trailer block that
+  git's own `%(trailers)` parser accepts. Nothing was pushed.
 - **C2 — ✅ resolved:** plugin agents dispatch as `egm:<name>`.
 - **C3 — ✅ resolved (live, post-restart).** `PreToolUse` blocks on **exit 2** and
   surfaces the guard's stderr to the model verbatim. Confirmed in a running
