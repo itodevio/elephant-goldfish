@@ -344,7 +344,12 @@ a guarantee of one-feature-per-branch, since untrailered hand-commits are invisi
 
 **D12 — Lightweight `fix`**, keeping isolated diagnosis + failing-test-first. It
 writes source outside the hook and its triviality gate is soft — a disclosed,
-deliberate exception.
+deliberate exception. Fix commits are tagged **`EGM-Fix: <slug>`**, never
+`EGM-Feature:` — a fix is not a feature step, and `egm-branch check` flags foreign
+`EGM-Feature` values, so tagging a fix as a feature would look like a branch
+collision on whatever feature branch it lands on. A red test that passes on the
+first run is treated as a failed reproduction and sends the flow back to diagnosis
+rather than forward to a "fix".
 
 **D13 — `drift` v1 = file existence, scoped to manifest directories, report-only.**
 
