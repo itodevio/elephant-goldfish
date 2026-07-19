@@ -142,6 +142,12 @@ sessions are a non-goal.
 | `egm-diff.sh` | `write <out-path>` / `treehash` | path written / tree hash | `0` ok, `1` git error |
 | `egm-cap.sh` | `get <name>` / `inc <name> <limit>` / `reset <name>` | current count | `0` ok, `1` at/over cap |
 
+- **How commands reach the scripts.** The plugin is installed from its own repo
+  but runs inside a *target* project, so commands invoke helpers by absolute
+  plugin path: **`${CLAUDE_PLUGIN_ROOT}/scripts/egm-*.sh`**, executed with the
+  target repo as cwd. Nothing is copied into the target project. (Confirmation
+  **C5** — verify the variable is populated at runtime; fallback: resolve the
+  plugin root from the command file's own location.)
 - **`trunk`** comes from `.egm/config` (`trunk: main` by default). `base` is
   always `merge-base(trunk, HEAD)` — one definition, everywhere.
 - **`egm-verify` cannot prompt.** A script run through Bash has no human at stdin.
@@ -463,3 +469,6 @@ Files: `README.md`.
   does the matcher fire for `NotebookEdit`): Step 7. *Fallback:* use what the
   installed version honors.
 - **C4 — ✅ resolved:** marketplace source `./` works.
+- **C5 — `${CLAUDE_PLUGIN_ROOT}`** is populated when a plugin command runs, so
+  helpers can be invoked by absolute path: Step 6. *Fallback:* derive the plugin
+  root from the command file's location, or require the scripts on `PATH`.
