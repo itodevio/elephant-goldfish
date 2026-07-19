@@ -1,0 +1,6 @@
+# .egm/config — real commands for THIS project (managed by /egm:init)
+# This repo is a Claude Code plugin: markdown + bash scripts. No test framework,
+# no CI, no build system. Keys with nothing real behind them are left unset.
+trunk: main
+lint: for f in scripts/*.sh; do bash -n "$f" || exit 1; done
+run: use the /egm:design, /egm:build and /egm:fix slash commands inside Claude Code
