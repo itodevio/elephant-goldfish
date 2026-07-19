@@ -385,6 +385,20 @@ Phase 4, which hands the finalized doc over rather than continuing. Cost: the
 human opens a new session — cheap, and cross-session resume already works
 (`status: building` + `.egm/state.json`), so a long build can span sessions too.
 
+**D20 — `build` and `fix` maintain the README index they consume.**
+`bootstrap` generates the README hierarchy, and `design` Phase 1a discovers context
+*through* it — so every build that adds or removes files silently invalidates the
+index the next design will rely on, and `drift` cannot notice because it checks
+existence, not accuracy (D13). Left alone, the framework rots its own context layer
+a little with each feature it ships. So: **when a README hierarchy exists, a step
+that changes a directory's file set or purpose must update that directory's
+`README.md` in the same commit**, where the code reviewer sees it in the diff.
+This is an explicit exception to "touch only the step's declared files" — carve it
+out rather than let the rule silently forbid the maintenance. Scope is deliberately
+narrow: only directories the step actually touched, no cascading. Parent rollups
+can still drift; refreshing those stays a `/egm:bootstrap <dir>` job, and README
+accuracy remains unverified either way.
+
 ---
 
 ## Section 3 — Implementation Plan (PR-sized steps)

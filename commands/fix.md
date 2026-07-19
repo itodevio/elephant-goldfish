@@ -72,6 +72,11 @@ not the surrounding cleanup you noticed, not the refactor you would prefer. Then
 re-run `egm-verify.sh run test` and expect **exit 0**, with the whole suite green,
 not just the new test.
 
+**If the fix added or removed a file** in a directory that has a `README.md`,
+update that README in the same commit (D20) — the README hierarchy is what
+`/egm:design` discovers through, and a stale one silently misleads the next design.
+A fix that only edits existing files usually needs no README change.
+
 If it does not go green, you have not understood the bug. Go back to Step 2 rather
 than piling on changes.
 

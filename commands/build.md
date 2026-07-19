@@ -52,6 +52,20 @@ Create/modify exactly the files in that step's `Files:` list. Nothing else. If y
 find yourself wanting to touch a file the step does not name, stop — either the
 plan is wrong (report it) or you are doing a different step.
 
+**One explicit exception: keep the README index current (D20).** If a directory you
+touched has a `README.md` (i.e. `/egm:bootstrap` has been run here), update it in
+the *same* step — add new files, drop deleted ones, correct the description if the
+directory's purpose shifted.
+
+This is not tidiness. `/egm:design` discovers context by reading those READMEs, so
+a build that adds files without updating them leaves the next design working from
+a description of a codebase that no longer exists — and `drift` cannot catch it,
+because it checks file existence, not README accuracy.
+
+Keep it narrow: only directories this step actually changed, and do not cascade
+into parent rollups (refreshing those is a `/egm:bootstrap <dir>` job). If the repo
+has no READMEs, skip this entirely — do not start a hierarchy that nobody asked for.
+
 ### 2. Verify
 ```bash
 "${CLAUDE_PLUGIN_ROOT}/scripts/egm-verify.sh" run test        # and typecheck, lint
