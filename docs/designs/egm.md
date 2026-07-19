@@ -465,15 +465,14 @@ Files: `README.md`.
 ### Implementation-time confirmations
 - **C1 — Command namespace:** Step 8. *Fallback:* rename command files.
 - **C2 — ✅ resolved:** plugin agents dispatch as `egm:<name>`.
-- **C3 — Hook contract** (exit 2 vs JSON `permissionDecision`; stdin field names;
-  does the matcher fire for `NotebookEdit`): Step 7. *Fallback:* use what the
-  installed version honors. **Partially resolved:** the guard's own logic is
-  verified (16/16), and the installed snapshot contains a correct `hooks.json`
-  plus an executable guard — but **hooks are registered at session start**, so a
-  mid-session `/plugin install` does not activate them and a live write probe was
-  not blocked. Re-test after a session restart. Consequence for users: installing
-  the plugin is not enough, they must restart (documented in the README).
+- **C3 — ✅ resolved (live, post-restart).** `PreToolUse` blocks on **exit 2** and
+  surfaces the guard's stderr to the model verbatim. Confirmed in a running
+  session: a `Write` to `scripts/probe.sh` while armed was **refused**; a `Write`
+  under `docs/` was **allowed**; and a `Write` to `.egm/active` — the model
+  attempting to disarm the guard — was **refused**. Caveat learned the hard way:
+  **hooks register at session start**, so `/plugin install` alone leaves the guard
+  inactive until a restart (documented in the README).
 - **C4 — ✅ resolved:** marketplace source `./` works.
-- **C5 — `${CLAUDE_PLUGIN_ROOT}`** is populated when a plugin command runs, so
-  helpers can be invoked by absolute path: Step 6. *Fallback:* derive the plugin
-  root from the command file's location, or require the scripts on `PATH`.
+- **C5 — ✅ resolved.** `${CLAUDE_PLUGIN_ROOT}` is expanded in `hooks.json`; the
+  guard ran from the installed plugin path against the *target* repo's cwd. The
+  same form is therefore safe for `commands/*` to invoke `scripts/egm-*.sh`.
