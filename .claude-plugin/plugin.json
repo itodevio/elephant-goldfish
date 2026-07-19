@@ -1,0 +1,15 @@
+{
+  "name": "egm",
+  "version": "0.1.0",
+  "description": "Elephant-Goldfish Model (EGM): spec-driven development for Claude Code — one context-rich Elephant session authors a design doc, isolated stateless Goldfish subagents review it before any code is written.",
+  "author": {
+    "name": "italoaa"
+  },
+  "license": "MIT",
+  "keywords": [
+    "spec-driven-development",
+    "design-review",
+    "elephant-goldfish",
+    "code-review"
+  ]
+}
