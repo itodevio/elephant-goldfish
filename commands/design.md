@@ -142,7 +142,14 @@ commit the doc using `${CLAUDE_PLUGIN_ROOT}/core/change-template.md`:
 - subject `design(<feature>): <summary>`
 - Problem / Solution / Testing guide (for a design PR, the "testing guide" is how a
   reviewer should read it — what to check and in what order)
-- trailers as **one contiguous block**, `EGM-Feature: $1` and `EGM-Step: 0`
+- trailers as **one contiguous block with no blank lines**, `Co-Authored-By`
+  included *inside* it (a gap before it orphans the EGM trailers — git only parses
+  the last contiguous block):
+  ```
+  EGM-Feature: $1
+  EGM-Step: 0
+  Co-Authored-By: Claude <noreply@anthropic.com>
+  ```
 
 **Do not push.** v1 commits only; the human opens a PR if they want one.
 
