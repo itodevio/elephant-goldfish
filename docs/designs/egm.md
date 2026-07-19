@@ -1,6 +1,6 @@
 ---
 feature: egm
-status: in-review
+status: approved
 created: 2026-07-18
 branch: main
 base: main
@@ -9,538 +9,449 @@ description: An Elephant-Goldfish Model plugin for Claude Code (spec-driven dev)
 
 # Design: EGM — an Elephant-Goldfish Model plugin for Claude Code
 
-> This document is written in the schema the plugin mandates
-> (`core/document-schema.md`, built in Step 2). Before the plugin exists, its
-> "Goldfish review" is run by **generic stateless subagents** standing in for the
-> not-yet-built reviewers — so Criterion 7 ("designs itself") is only *nominally*
-> met until the real Goldfish (Step 3) re-review this doc (D15).
-
-Source: Dave Rensin, *"Elephants, Goldfish, and the New Golden Age of Software
-Engineering"* —
-https://drensin.medium.com/elephants-goldfish-and-the-new-golden-age-of-software-engineering-c33641a48874
-Its nine steps are reproduced in `core/methodology.md` (Step 2) so no claim of
-fidelity depends on the external article.
+> Revised after the Step-3 gate: the plugin's own Goldfish reviewed this spec and
+> found the previous draft's "structural guarantees" claim was largely false. This
+> revision **demotes the overclaim and simplifies** rather than adding machinery.
+> Method distilled in `core/methodology.md` (incl. the article's nine steps):
+> https://drensin.medium.com/elephants-goldfish-and-the-new-golden-age-of-software-engineering-c33641a48874
 
 ---
 
-## Mechanisms vs. disciplines (read this first)
+## What is actually enforced (read this first)
 
-EGM is delivered mostly as **prompt files** a model executes. To avoid the very
-failure EGM names — "trusting a model to follow an instruction" — this design is
-explicit about which guarantees are **structural** (deterministic scripts/hooks
-that hold regardless of the model) and which are **disciplines** (prompt-encoded,
-best-effort, model-dependent):
+EGM ships mostly as **prompt files** a model executes. Being honest about what
+that can and cannot guarantee is the point of the framework, so:
 
-- **Structural** (`hooks/` + `scripts/`): the No-Code hook; feature-branch
-  creation + a foreign-`EGM-Feature`-trailer detector (`egm-branch`; completeness
-  depends on prior commits being trailered — D11); review-diff generation incl.
-  new files (`egm-diff`); the persisted revision-cap counter (`egm-cap`); a
-  guaranteed one-time confirmation prompt before running a `.egm/config` command
-  (`egm-verify` — it *surfaces* the command, it does not neutralize hostile config).
-- **Disciplines** (prompt-encoded): the adversarial discussion, the
+- **Structural — holds without the model's cooperation:** exactly one thing, the
+  `PreToolUse` No-Code hook. It fires on `Edit|Write|MultiEdit|NotebookEdit`
+  regardless of what the model intends, and it **denies writes to its own control
+  files** (`.egm/active`, `.egm/state.json`) so it cannot be disarmed with the
+  file-write tools. **Limit:** it does not match `Bash`, so a model with shell can
+  still `rm .egm/active` or write source. It stops *accidental* writes; it is not
+  a sandbox and not proof against a determined model.
+- **Deterministic helpers — correct when invoked, but invoked by discipline:**
+  `scripts/*.sh` (`egm-branch`, `egm-verify`, `egm-diff`, `egm-cap`). They remove
+  *ambiguity and drift* in how a check is performed; they do **not** force the
+  model to perform it. A model that skips `egm-cap` and loops seven times defeats
+  the cap. We previously called these "structural" — that was wrong.
+- **Disciplines — prompt-encoded, best-effort:** the adversarial discussion, the
   `AskUserQuestion` gates, "reviewer inputs by path, not pasted text," the `fix`
-  triviality gate. These raise friction and are honestly *not* enforced.
+  triviality gate, and the Elephant surfacing raw reviewer verdicts.
 
-Where this document previously implied a discipline was a mechanism, it now says
-which it is. That honesty is the point of the framework.
+Everything below labels which of the three it is. Where a guarantee cannot be
+made, the doc says so instead of dressing a discipline in a script.
 
 ---
 
 ## Section 0 — The Problem
 
 Generative AI writes code faster than humans can design it, so the reasoning
-behind a change lives only in a throwaway chat and evaporates ("auto-scaling
-technical debt"). EGM makes a **human-reviewed design document** the authoritative
-artifact — one context-rich "Elephant" session grows it; fresh, isolated
-"Goldfish" subagents test that it stands on its own *before* code is written.
-
-This is a **lean v1**: the faithful design→build loop plus the maintenance tools
-that make it usable, built so the load-bearing checks are real scripts, not
-promises.
+behind a change lives only in a throwaway chat and evaporates. EGM makes a
+**human-reviewed design document** the authoritative artifact — one context-rich
+"Elephant" session grows it; fresh, isolated, read-only "Goldfish" subagents test
+that it stands on its own *before* code is written.
 
 **Success criteria**
 
 1. From a feature request — even one where the user does not know the files —
-   `design` discovers context (README hierarchy if present, else by exploring the
-   tree) and produces an adversarially-reviewed, human-approved doc without writing
-   code. README-derived discovery is confirmed against the *actual files* at the
-   Phase-1 gate (D18).
-2. Every review runs in a **fresh subagent**, handed inputs by file path; the
-   diff/doc it reads is generated by a script (`egm-diff`), and the human sees the
-   reviewers' **raw verdicts**, not only the Elephant's synthesis (D17). The one
-   disclosed residual leak is inherited `CLAUDE.md` (D4).
-3. During design the No-Code hook **blocks accidental source writes** via the
-   file-write tools (`Edit|Write|MultiEdit|NotebookEdit`). It is a deterrent over a
-   *known-tools* enumeration — not a sandbox, not unskippable, and it does not
-   cover `Bash` (D3).
-4. `build` implements the plan as small per-step commits, each verified against
-   the project's real commands (missing commands degrade verification loudly, not
-   silently) and reviewed in isolation.
-5. `fix` handles bugs lightly — isolated diagnosis → failing-test-first → minimal
-   fix → isolated review — with no design doc.
-6. `drift` flags file-level design/code divergence from a **machine-readable**
-   per-step file manifest (D19); `bootstrap` compresses a subtree into a reviewable
-   README hierarchy.
-7. Installed as a standard Claude Code plugin; used to design itself (with the
-   caveat above).
+   `design` discovers the relevant context and produces an adversarially-reviewed,
+   human-approved design doc without writing code.
+2. Every review runs in a **fresh subagent** with read-only tools, handed inputs by
+   file path. Isolation is structural in the sense that the subagent has its own
+   context; the "inputs by path" rule and the surfacing of raw verdicts are
+   disciplines. Disclosed residual: a project's own `CLAUDE.md` is inherited (D4).
+3. During design, the No-Code hook **blocks accidental source writes** via the
+   file-write tools and cannot be disarmed through those tools. Shell writes are
+   out of scope (D3).
+4. `build` implements the plan as small per-step commits, each verified against the
+   project's real commands and reviewed in isolation, with the reviewed tree bound
+   to the committed tree (D8).
+5. `fix` handles bugs lightly: isolated diagnosis → failing-test-first → minimal
+   fix → isolated review, no design doc.
+6. `drift` reports file-level design/code divergence; `bootstrap` compresses a
+   subtree into a reviewable README hierarchy.
+7. Installed as a standard Claude Code plugin, and reviewed by its own Goldfish at
+   the Step-3 gate before the rest is built.
 
 **Deferred to v2 / non-goals**
 
-- `ship` (stacked PRs) and `list`. v1 produces reviewable per-step *commits*; PRs
-  are manual.
-- Interface-level `drift` (v1 = file existence, D13); an incremental `bootstrap`
-  cache (v1 regenerates a subtree, D14).
-- Multi-tool support; auto-injecting `CLAUDE.md`; a dashboard; per-file
-  attribution; concurrent design sessions (one `.egm/active` repo-wide).
-- A tamper-proof/unskippable No-Code guard; verifying README *accuracy*.
+- `ship` (stacked PRs) and `list`; interface-level `drift`; a `bootstrap` cache;
+  multi-tool support; auto-injected `CLAUDE.md`; dashboards; per-file attribution;
+  concurrent design sessions (one `.egm/active` repo-wide).
+- Any claim that the No-Code guard is unskippable, or that helper scripts are
+  enforced. Cross-invocation capping for `fix` (it has no durable identity — v1
+  caps `fix` per invocation and says so).
+- Verifying README *accuracy*; bounding the Elephant's context (see Limitations).
 
 ---
 
 ## Section 1 — Technical Plan
 
-### Personas → Claude Code primitives
+### Personas → primitives
 
-| EGM role | Primitive | Why |
+| Role | Primitive | Notes |
 |---|---|---|
-| **Elephant** | main session | Persistent; orchestrates; holds the design conversation. |
-| **Goldfish** | **subagents** (Task tool), `tools: Read, Grep, Glob` | Fresh context; read-only; inputs by path (a discipline, D9). Residual: inherited `CLAUDE.md` (D4). |
-| **Human** | **`AskUserQuestion` gates** | Approve/revise. Reviewers' **raw verdicts** are shown verbatim at the gate (D17), not laundered through the Elephant. |
+| **Elephant** | main session | Orchestrates; holds the design conversation; invokes helpers. |
+| **Goldfish** | subagents, `tools: Read, Grep, Glob` | Own context; read-only; inputs by path (discipline). |
+| **Human** | `AskUserQuestion` gates | Approves. Sees raw reviewer verdicts (discipline; the subagent's raw return is also in the transcript). |
 
 ### Components
 
 1. **Commands** (`commands/*.md`): `init`, `design`, `build`, `fix`, `drift`,
    `bootstrap`.
-2. **Goldfish subagents** (`agents/*.md`): `goldfish-comprehension`,
+2. **Read-only Goldfish** (`agents/*.md`): `goldfish-comprehension`,
    `goldfish-critic`, `goldfish-readiness`, `goldfish-code-reviewer`,
    `goldfish-diagnostician`.
-3. **No-Code guard** (`hooks/no_code_guard.sh` + `hooks/hooks.json`) — the one
-   structural design-phase guard.
-4. **Helper scripts** (`scripts/*.sh`) — deterministic checks the commands call:
-   `egm-branch`, `egm-diff`, `egm-cap`, `egm-verify` (see D16).
-5. **Core specs** (`core/*.md`) — methodology (incl. the 9 steps), document
-   schema, config schema, change template.
-6. **State** in the target project:
-   - `docs/designs/<feature>.md` — **committed**; frontmatter (`feature`,
-     `status`, `branch`, `base`, optional `escalated`) + a machine-readable
-     per-step file manifest (D19).
-   - `.egm/config` — **committed**; real `test`/`typecheck`/`lint`/`build`/`run`.
-   - `.egm/active` — **git-ignored**; `feature@branch` + an ISO timestamp (for
-     staleness, D6).
-   - `.egm/review/*.diff` — **git-ignored**, transient (D9).
-   - `.egm/state.json` — **git-ignored**; per-step review-cap counters and the
-     per-session set of confirmed `.egm/config` command hashes (D10, D7).
+3. **One writer subagent** (`agents/egm-summarizer.md`): `tools: Read, Grep, Glob,
+   Write`. `bootstrap` needs an agent that *writes* a README; the read-only
+   Goldfish structurally cannot, and having the Elephant write them all would pull
+   every subtree into the context `bootstrap` exists to protect.
+4. **No-Code guard** (`hooks/`): the only structural mechanism.
+5. **Helper scripts** (`scripts/*.sh`): deterministic, invoked by discipline.
+6. **Core specs** (`core/*.md`) and **State** (below).
 
-### VCS resolution & the design marker (git)
+### State
 
-`egm-branch`/the hook use git (`git rev-parse --abbrev-ref HEAD`, `git ls-files`,
-`git merge-base`). Handling of the transient/abandoned-marker landmine:
+| Path | Committed? | Contents |
+|---|---|---|
+| `docs/designs/<feature>.md` | yes | frontmatter + Sections 0–3 (see `core/document-schema.md`) |
+| `.egm/config` | yes | real project commands + `trunk` (see `core/config-schema.md`) |
+| `.egm/active` | no (git-ignored) | `{"feature":"<slug>","branch":"<ref>"}` — JSON, so branch names containing `/` or `@` are unambiguous |
+| `.egm/state.json` | no (git-ignored) | see schema below |
+| `.egm/review/` | no (git-ignored) | transient diffs + per-round verdicts |
 
-- `.egm/active` carries a **last-activity timestamp the hook refreshes on every
-  allowed call** (a heartbeat). *Idle* longer than a configurable TTL (default
-  12h) ⇒ treated as abandoned: **allow + warn**. So the *age* of an active session
-  never disarms the guard — only genuine idleness does (critic).
-- A recently-active marker on an unresolvable branch (detached HEAD, no commits)
-  ⇒ **fail closed** — UNLESS there is no in-progress draft for that feature
-  (`status` not in {discussing,drafting,in-review}), in which case it is treated as
-  abandoned and allowed, so a forgotten marker + a routine `rebase`/`bisect` does
-  not brick the repo.
-- The marker is intentionally local: an in-progress design is a working-copy
-  state. The reproducible signal is the committed doc's `status`; a fresh clone
-  has no marker, and re-running `/egm:design <feature>` re-arms from `status`.
+`.egm/state.json` (normative):
+
+```json
+{
+  "caps":      { "design:<feature>": 2, "build:<feature>:<k>": 1, "fix:<invocation>": 0 },
+  "confirmed": { "<sha256-of-command-string>": true },
+  "review":    { "build:<feature>:<k>": "<worktree-tree-hash-at-review>" }
+}
+```
+Scripts create the file if absent; a malformed file is reported and treated as
+empty (never silently overwritten). Single-writer assumption — concurrent EGM
+sessions are a non-goal.
+
+### Helper script contracts (normative)
+
+| Script | Invocation | stdout | Exit |
+|---|---|---|---|
+| `egm-branch.sh` | `ensure <feature>` / `check <feature>` | branch name / collision report | `0` ok, `1` collision, `2` dirty tree or bad trunk |
+| `egm-verify.sh` | `run <key>` | the command echoed, then its output | `0` pass, `1` fail, `3` **needs confirmation** (see below), `4` key missing |
+| `egm-diff.sh` | `write <out-path>` / `treehash` | path written / tree hash | `0` ok, `1` git error |
+| `egm-cap.sh` | `get <name>` / `inc <name>` / `reset <name>` | current count | `0` ok, `1` at/over cap |
+
+- **`trunk`** comes from `.egm/config` (`trunk: main` by default). `base` is
+  always `merge-base(trunk, HEAD)` — one definition, everywhere.
+- **`egm-verify` cannot prompt.** A script run through Bash has no human at stdin.
+  So it exits **3** with the command on stdout when a command's hash is not in
+  `confirmed`; the *Elephant* then raises `AskUserQuestion`, and on approval calls
+  `egm-verify confirm <key>` to record the hash. The confirmation is therefore a
+  **discipline** with a deterministic hand-off, not a structural gate.
+- **`egm-diff`** runs `git add -N` (to include new files), diffs, then resets the
+  intent-to-add entries so the tree is exactly as it was. It also records the
+  worktree tree hash; `build` **refuses to commit if the tree hash changed since
+  review**, binding the reviewed bytes to the committed bytes.
+- **"Fails loudly"**: a missing `.egm/config` key (`egm-verify` exit 4) **halts the
+  step** and surfaces at the human gate as verification-incomplete. It never
+  silently continues.
 
 ### Data flow — `init`
 
 ```
 /egm:init
   ├─ inspect package.json / pyproject.toml / Cargo.toml / go.mod / Makefile / …
-  ├─ propose test/typecheck/lint/build/run → AskUserQuestion confirm each
-  └─ write .egm/config; gitignore .egm/active, .egm/review/, .egm/state.json
+  ├─ propose test/typecheck/lint/build/run + trunk → AskUserQuestion confirm
+  └─ write .egm/config; gitignore .egm/active, .egm/state.json, .egm/review/
 ```
 
 ### Data flow — `design`
 
 ```
 /egm:design <feature>
-  ├─ existing .egm/active? → resume / cancel(disarm) / switch:
-  │     resume reads `status` → re-entry (discussing→P1, drafting→P2,
-  │       in-review→P3, approved/done→already designed: offer /egm:build);
-  │       switch = disarm + re-run for another feature; cancel = rm marker.
-  ├─ egm-branch ensure: create/checkout egm/<feature> from current HEAD; record
-  │     branch + base in frontmatter (D6, D11)
-  ├─ arm .egm/active = <feature>@<branch>@<ts>     ← No-Code hook armed
-  ├─ create docs/designs/<feature>.md  (status: discussing)
+  ├─ existing .egm/active? → resume / cancel / switch
+  │     resume reads `status`: discussing→P1, drafting→P2, in-review→P3,
+  │     approved|done→already designed (offer /egm:build)
+  ├─ egm-branch ensure <feature>  → egm/<feature> from base=merge-base(trunk,HEAD);
+  │     exit 2 if the tree is dirty or an existing branch has a different base
+  ├─ arm .egm/active   ← No-Code hook armed for this branch
+  ├─ create docs/designs/<feature>.md (status: discussing)
   │
   ├─ PHASE 1  (hook blocks source writes)
-  │     ├─ 1a DISCOVER context (article Step 1): README hierarchy if present else
-  │     │      grep/glob/read. When README-derived, the "did I get this right?"
-  │     │      gate confirms against the ACTUAL files, not the summary (D18).
+  │     ├─ 1a discover context: README hierarchy if present, else grep/glob/read.
+  │     │     If README-derived, confirm relevance against the ACTUAL files (D14).
   │     ├─ 1b adversarial discussion until an approach settles
-  │     └─ 1c AskUserQuestion: "approach agreed?"
-  │
-  ├─ PHASE 2  draft to schema  (status: drafting → in-review)
-  │
-  ├─ PHASE 3  dispatch comprehension/critic/readiness IN PARALLEL (by path)
-  │     └─ present each reviewer's RAW verdict + findings at the gate (D17),
-  │        plus optional Elephant synthesis → approve / revise / re-review
-  │        └─ revise loop; egm-cap enforces 3 rounds persisted in .egm/state
-  │           (re-runs resume the count, D10); on cap → status stays in-review,
-  │           `escalated: true`, human override required to advance
-  │
-  ├─ status: approved ; disarm .egm/active
-  └─ commit the doc as the feature's first commit (trailers EGM-Feature,
-       EGM-Step: 0); NOT pushed (D8)
+  │     └─ 1c gate: "approach agreed?"
+  ├─ PHASE 2  draft to schema (status: drafting → in-review)
+  ├─ PHASE 3  dispatch comprehension + critic + readiness in parallel (by path)
+  │     ├─ write each verdict to .egm/review/<feature>.round-n.<reviewer>.md and
+  │     │     pass prior rounds by path, so round n sees what n-1 already settled
+  │     ├─ present raw verdicts at the gate → approve / revise / re-review
+  │     └─ egm-cap design:<feature> (3); on cap → `escalated: true`, status stays
+  │           in-review; advancing requires `/egm:design <feature> --override`
+  └─ approve → status: approved; disarm; commit the doc (EGM-Step: 0; no push)
 ```
 
-### Data flow — No-Code hook
+### Data flow — No-Code hook (the one structural mechanism)
 
-`PreToolUse(Edit|Write|MultiEdit|NotebookEdit)` → `hooks/no_code_guard.sh` reads
-stdin JSON (`.tool_name`, `.tool_input.file_path`; for `NotebookEdit` the notebook
-path):
+`PreToolUse(Edit|Write|MultiEdit|NotebookEdit)` → `hooks/no_code_guard.sh`, given
+stdin JSON (`.tool_name`, `.tool_input.file_path`; notebook path for
+`NotebookEdit`). Paths are normalized to repo-relative before matching.
 
-- **Allow** if no `.egm/active`, or marker stale (above), or marker branch ≠
-  current branch.
-- **Allow** if path under `docs/` or `.egm/`, or basename `README.md`.
-- **Block** (exit 2 + stderr) otherwise; fresh-marker unresolvable branch → block.
+- **Deny always** (regardless of marker): `.egm/active`, `.egm/state.json` — the
+  guard's own control files. This closes the self-disarm hole.
+- **Allow** if `.egm/active` is absent, or its `branch` ≠ the current branch.
+- **Allow** if the path is under `docs/` or `.egm/review/`, or basename `README.md`.
+- **Block** (exit 2 + stderr) otherwise.
 
-Honest scope (D3): the matcher is a **best-effort enumeration of known write
-tools** — `Bash` is deliberately excluded (a shell blacklist is unsound both
-ways), and the `docs/`/`README.md` allow-list gates *where*, not *what*, so a
-project with executable content under `docs/` can write through it.
+Flat and stateless by design: no TTL, no heartbeat, no staleness carve-out. The
+previous draft's four interacting rules created more exploitable seams than they
+closed, while guarding a deterrent that shell can bypass anyway. An abandoned
+marker is cleared with `/egm:design <feature>` → cancel, or `rm .egm/active`.
 
 ### Data flow — `build`
 
 ```
 /egm:build <feature>
-  ├─ refuse unless status ∈ {approved, building}; `building` ⇒ RESUME in place
-  ├─ egm-branch collision-check: base = merge-base(trunk, HEAD); refuse if the
-  │     range base..HEAD carries a commit with a different EGM-Feature trailer (D11)
+  ├─ require status ∈ {approved, building}; `building` ⇒ resume
+  ├─ egm-branch check <feature> (exit 1 ⇒ branch carries another feature)
   ├─ status: building
-  ├─ FOR EACH plan step, in order — ONE reviewable commit:
-  │     ├─ implement the step's files
-  │     ├─ egm-verify: run .egm/config test/typecheck/lint — each command echoed
-  │     │     + confirmed before its first exec this session (hash in .egm/state,
-  │     │     re-confirm if changed, D7); a MISSING command fails loudly, not silently
-  │     ├─ egm-diff: stage-aware diff INCLUDING new files → .egm/review/step-k.diff
-  │     │     dispatch goldfish-code-reviewer by PATH; re-diff each round
-  │     │     └─ egm-cap: fix-or-rebut, 5 rounds persisted in .egm/state; on cap →
-  │     │        HARD STOP + escalate (D10)
-  │     ├─ delete .egm/review/step-k.diff
-  │     └─ AskUserQuestion accept → COMMIT with change-template msg + trailers
-  │           EGM-Feature/EGM-Step:k → next
-  └─ all accepted → status: done   (v1 does not push; PRs manual)
+  ├─ FOR EACH plan step k:
+  │     ├─ implement that step's Files:
+  │     ├─ egm-verify run test|typecheck|lint  (exit 3 ⇒ ask + confirm; 4 ⇒ halt)
+  │     ├─ egm-diff write .egm/review/step-k.diff  + record tree hash
+  │     ├─ goldfish-code-reviewer by PATH; verdicts to .egm/review/step-k.round-n.md
+  │     │     egm-cap build:<feature>:k (5); on cap → hard stop + escalate
+  │     ├─ accept gate → egm-diff treehash MUST match the recorded hash, else redo
+  │     └─ commit (change-template msg + EGM-Feature/EGM-Step: k); never push
+  └─ all accepted → status: done
 ```
 
-### Data flow — `fix` (lightweight extension)
+### Data flow — `fix`
 
 ```
 /egm:fix <description | issue URL | repro>
-  ├─ same-branch .egm/active? → offer pause/cancel first
-  ├─ TRIVIALITY GATE (soft, disclosed): structural? → /egm:design
-  ├─ goldfish-diagnostician (read-only): root cause + minimal surface + a PROPOSED
-  │     failing test (it cannot execute — the Elephant runs it)
-  ├─ Elephant writes the test → egm-verify test (CONFIRM RED)
-  ├─ minimal fix               → egm-verify test (expect GREEN)
-  ├─ egm-diff → goldfish-code-reviewer by PATH; egm-cap 5 (keyed by fix id in
-  │     .egm/state) → delete diff
-  └─ AskUserQuestion accept gate
+  ├─ if .egm/active is on THIS branch → offer pause/cancel first (discipline)
+  ├─ triviality gate (soft): structural? → /egm:design
+  ├─ goldfish-diagnostician (read-only) → root cause + a PROPOSED failing test
+  ├─ Elephant writes the test → egm-verify run test (CONFIRM RED)
+  ├─ minimal fix                → egm-verify run test (expect GREEN)
+  ├─ egm-diff → goldfish-code-reviewer by PATH; egm-cap fix:<invocation> (5)
+  └─ accept gate
 ```
-No design doc; never arms `.egm/active`.
+`fix` caps are **per invocation** (it has no durable identity) — stated, not
+claimed otherwise.
 
-### Data flow — `drift`
+### Data flow — `drift` and `bootstrap`
 
 ```
 /egm:drift [feature]
-  ├─ parse each doc's machine-readable per-step file manifest (D19), not prose
-  ├─ compare to the tree: declared-but-missing, present-but-undeclared
-  └─ report + prompt reconcile. Read-only.
-```
-File existence only (D13); cannot judge README accuracy.
+  ├─ parse each doc's per-step `Files:` backticked path tokens
+  ├─ scope = the union of directories named in the manifests (not the whole repo)
+  └─ report declared-but-missing and present-but-undeclared; SUGGEST fixes only —
+     drift never writes.
 
-### Data flow — `bootstrap`
-
+/egm:bootstrap <dir>            (dir required)
+  ├─ enumerate git-tracked files under <dir> (filesystem walk if no commits)
+  ├─ LEAF dirs: egm-summarizer (Write-capable) reads ONLY that dir → README.md
+  ├─ PARENT dirs bottom-up: summarizer reads ONLY child READMEs → rollup; a rollup
+  │     MUST carry the leaf file paths it covers, so Phase-1 discovery has
+  │     something concrete to confirm against (D14)
+  └─ subtree root overview
 ```
-/egm:bootstrap <dir>            (required dir; no silent whole-repo run)
-  ├─ enumerate git-tracked files under <dir> (walk fallback if no commits)
-  ├─ LEAF dirs: a Goldfish each (concurrency ≤ 8) reads ONLY that dir → README.md
-  ├─ PARENT dirs bottom-up: reads ONLY child READMEs → rollup
-  └─ subtree ROOT overview
-```
-Regenerates each run — no cache (D14). Output is LLM-generated and **must be
-human-reviewed**; a wrong README silently poisons rollups and `design` discovery,
-which the Phase-1 file-confirmation gate (D18) is the only backstop for.
+Regenerates each run (no cache). Output is unverified LLM text and **must be
+human-reviewed**.
 
 ### Distribution
 
-Standard Claude Code plugin: `.claude-plugin/plugin.json` declares
-commands/agents/hooks; `.claude-plugin/marketplace.json` enables
-`/plugin marketplace add <repo>` → `/plugin install egm`. Files *are* the source.
+Standard plugin: `.claude-plugin/plugin.json` + `.claude-plugin/marketplace.json`.
+Commands/agents/hooks are auto-discovered from their directories (confirmed: the
+manifest does not enumerate them). Install: `/plugin marketplace add ./` then
+`/plugin install egm`.
 
 ---
 
-## Section 2 — Alternatives / Decisions
+## Section 2 — Decisions
 
-**D1 — Goldfish = subagents, not manual sessions.** A subagent's fresh context is
-the isolation the article needs, automatably.
+**D1 — Goldfish = subagents.** A subagent's own context window is the isolation
+the method needs, automatably.
 
-**D2 — Lean set: `init`/`design`/`build`/`fix`/`drift`/`bootstrap`.** `ship`
-(stacked PRs) and `list` deferred to v2; the stacked-PR cherry-pick machinery was
-over-built for a case its own constraints forbid.
+**D2 — Six commands** (`init`, `design`, `build`, `fix`, `drift`, `bootstrap`);
+`ship`/`list` are v2.
 
-**D3 — No-Code = an honest hook deterrent.** A real `PreToolUse` hook over the
-known file-write tools (`Edit|Write|MultiEdit|NotebookEdit`) — but it does not
-match `Bash` (a shell blacklist fires false positives on read-only `>` and is
-trivially bypassed), the enumeration is best-effort over *known* tools, the model
-controls its own disarm, and `docs/`/`fix` are open paths. It stops *accidental*
-writes; it is not a sandbox and not "unskippable."
+**D3 — No-Code = one honest hook.** Structural over the file-write tools, and it
+denies writes to its own control files so it cannot be disarmed that way. It does
+**not** match `Bash` (a shell blacklist is unsound in both directions and fires
+false positives on read-only `>` comparisons). It stops accidental writes; a model
+with shell can bypass it. Stated, not hidden.
 
-**D4 — Stance baked into prompts + opt-in `CLAUDE.md` snippet, never
-auto-injected.** Subagents inherit `CLAUDE.md`; auto-injection would leak into
-every Goldfish. That inheritance is the one disclosed residual leak, carried
-through D9's isolation discussion.
+**D4 — Stance in prompts + opt-in `CLAUDE.md` snippet, never auto-injected**
+(subagents inherit `CLAUDE.md`; injection would leak into every Goldfish — the one
+disclosed residual leak).
 
-**D5 — Discovery: README hierarchy when present, else direct exploration**, so
-`design` works on a fresh repo.
+**D5 — Helper scripts are deterministic, not enforced.** They exist so a check is
+performed *the same way every time* and so the tricky bits (new-file diffs,
+merge-base, hashing) are written once and unit-tested — not because they compel
+the model. The previous draft claimed otherwise; the Step-3 gate caught it.
 
-**D6 — Per-branch No-Code + a real branch lifecycle + marker staleness.**
-`design` creates/uses `egm/<feature>` (from the current HEAD, recorded as `base`)
-so per-branch scoping (D6) and collision detection (D11) are meaningful — without
-it everything runs on `main` and the model collapses. The marker carries a
-heartbeat timestamp refreshed on each guarded call: *idle* past the TTL ⇒
-allow+warn (session age never disarms an active session — only idleness does);
-recently-active + unresolvable branch ⇒ fail closed unless no in-progress draft
-exists. Recovery: resume / cancel / `rm .egm/active`.
+**D6 — Flat No-Code rule.** Marker present + branch matches ⇒ block. No TTL,
+heartbeat, or staleness machine: those four interacting rules produced two live
+exploits (age-out during an active session, and a `status` carve-out writable
+through the allow-list) while protecting a deterrent shell already bypasses. YAGNI.
 
-**D7 — Stored `.egm/config`, executed via `egm-verify` with confirm-before-first-
-exec.** Commands are echoed and confirmed before first execution per session
-(hash tracked in `.egm/state.json`, re-confirmed if the file changed). What is
-structural is that a one-time confirmation *prompt* fires; it **surfaces** the
-command for human approval — it does not by itself neutralize hostile config (the
-human must actually read it; `test`/`lint` running every step trains reflexive
-approval). A missing key is reported loudly (verification is known-degraded), not
-silently skipped.
+**D7 — `.egm/config` is committed and executed, so confirm-before-first-exec** via
+the `egm-verify` exit-3 hand-off. A `trunk` key removes the undefined-trunk
+ambiguity. Confirmation *surfaces* a command for a human to read; it does not
+neutralize hostile config.
 
-**D8 — PR-sized steps; `build` commits, never pushes (v1).** Every step is one
-small reviewable commit with a Problem/Solution/Testing-guide message. PRs are
-manual until v2 `ship`.
+**D8 — PR-sized steps; the reviewed tree is bound to the committed tree.**
+`egm-diff` records a worktree tree hash at review time and `build` refuses to
+commit if it changed — closing the "edit after review" hole. `build` never pushes.
 
-**D9 — Reviewer isolation: structural where it can be, discipline where it can't
-— stated honestly.** *Structural:* the diff/doc a reviewer reads is produced by
-`egm-diff` and read from a path. *Discipline:* the Elephant authors the Task
-dispatch, so "no pasted text" is a rule the verification plan checks by
-inspection, not a wall. We removed the earlier "isolation canary" — it was false
-assurance (a correctly isolated reviewer can't see it, and it can't catch the
-`CLAUDE.md` leak). Isolation is *strong and disciplined*, not *provably total*.
+**D9 — Reviewer isolation is a fresh read-only context; the rest is discipline.**
+Inputs by path and raw-verdict surfacing are prompt-level. Verdicts are persisted
+to `.egm/review/` so rounds accumulate instead of relying on the Elephant's memory.
 
-**D10 — Capped loops with persisted counts via `egm-cap`/`.egm/state.json`.**
-Design (3) and each build/fix review (5) count in a state file, so the bound holds
-**across invocations** for all three — a re-run resumes the count, not a fresh
-budget. On exhaustion: hard stop + escalate (design also sets `escalated`).
+**D10 — Caps: `design` and `build` persist counts in `.egm/state.json`; `fix` is
+per-invocation.** Honest scope — `.egm/state.json` is git-ignored, so a fresh clone
+resets counts; the durable escalation signal is `escalated: true` in the committed
+design doc, cleared only by `--override`.
 
-**D11 — Provenance trailers + branch collision checked at `build` against a
-defined base.** `build` commits carry `EGM-Feature`/`EGM-Step` (the doc commit is `EGM-Step: 0`).
-`egm-branch` computes `base = merge-base(trunk, HEAD)` and refuses if `base..HEAD`
-contains a commit with a *different* `EGM-Feature` trailer. Honesty (critic): this
-is a **foreign-trailer detector**, not a structural one-branch guarantee — a
-hand-commit/squash/rebase that drops trailers is invisible to it. Trailers are
-provenance only in v1 (no selection — that's v2 `ship`).
+**D11 — Provenance trailers + a foreign-trailer detector.** Commits carry
+`EGM-Feature`/`EGM-Step` (doc = `EGM-Step: 0`). `egm-branch check` flags a
+different `EGM-Feature` in `base..HEAD`. This detects foreign commits; it is *not*
+a guarantee of one-feature-per-branch, since untrailered hand-commits are invisible.
 
-**D12 — Lightweight `fix`.** Keeps isolated diagnosis + failing-test-first (the
-diagnostician is read-only and *proposes* a test the Elephant runs). Honest
-limits: the triviality gate is a soft judgment and `fix` writes source outside the
-hook — a disclosed exception.
+**D12 — Lightweight `fix`**, keeping isolated diagnosis + failing-test-first. It
+writes source outside the hook and its triviality gate is soft — a disclosed,
+deliberate exception.
 
-**D13 — `drift` v1 = file existence only.** Interface diffing across languages
-with read-only tools is a research problem; v1 does the tractable check.
+**D13 — `drift` v1 = file existence, scoped to manifest directories, report-only.**
 
-**D14 — `bootstrap` regenerates a required `<dir>`; no cache.** Avoids the
-up-the-tree invalidation machinery and the whole-monorepo cost bomb. Output is
-human-review material.
+**D14 — README-derived discovery is confirmed against actual files**, and rollups
+must list the leaf paths they cover so there is something concrete to confirm.
 
-**D15 — Bootstrap self-review uses generic subagents, then the real ones gate.**
-The tuned personas exist only after Step 3, so at design time review is by generic
-subagents. Immediately after Step 3 builds the real Goldfish, they re-review this
-doc as a **gate before Step 4+**; blocking findings revise the design. Criterion 7
-is thus met by construction, not left as a cosmetic Step-14 check with no failure
-branch.
+**D15 — The Step-3 gate.** The real Goldfish review this doc before Step 4+.
+(They did; this revision is the result.)
 
-**D16 — Load-bearing checks live in `scripts/*.sh`, not prompts.** `egm-branch`
-(branch create + collision), `egm-diff` (new-file-aware review diff), `egm-cap`
-(persisted counter), `egm-verify` (confirm-before-exec) are deterministic and
-unit-testable, so they hold regardless of the executing model — directly
-answering "most mechanisms are just instructions." What genuinely cannot be
-scripted (a subagent dispatch is the model's action; discussion quality; the
-triviality judgment) stays a discipline and is labelled so.
+**D16 — Agent output contract** (so the loops can branch deterministically):
+`goldfish-comprehension` ends with `GAPS: none` or a numbered list;
+`goldfish-readiness` ends with `READY` or `NOT READY` + numbered blockers;
+`goldfish-critic` returns a severity-ordered numbered list (the human decides what
+blocks); `goldfish-code-reviewer` gives each finding `FIX` or `REBUT`;
+`goldfish-diagnostician` returns root cause + minimal surface + a proposed test.
 
-**D17 — Raw Goldfish verdicts surfaced at the gate.** The Elephant is instructed
-to present each reviewer's verbatim verdict + findings at the gate, not only its
-own synthesis. Honesty (critic): read-only subagents cannot write their verdict to
-disk, so this presentation is Elephant-mediated — a discipline. The structural
-backstop is that each subagent's raw return is visible in the session transcript,
-which the human can read independently of the Elephant's summary.
+**D17 — One writer subagent for `bootstrap`.** Read-only Goldfish cannot write
+READMEs; `egm-summarizer` (Write-capable) preserves the per-directory context
+isolation that makes `bootstrap` worth doing.
 
-**D18 — README-derived discovery is confirmed against actual files.** Because
-`bootstrap` READMEs are unverified LLM output that can poison discovery, Phase 1a's
-gate must confirm relevance against the real files when discovery was README-led.
-
-**D19 — The schema mandates a parseable per-step file list.** Each Section-3 step
-has a `Files:` entry; every file is a backticked `path` token, and `drift`
-extracts the backticked tokens (ignoring surrounding prose / parenthetical
-rationale). `document-schema.md` fixes this convention so `drift` parses tokens,
-not free English — while keeping the human-readable inline form this doc uses.
+**D18 — "Session" = one command invocation.** Confirmations re-fire per
+`/egm:build` or `/egm:fix` run. Simple, and it works for `fix`, which arms no marker.
 
 ---
 
 ## Section 3 — Implementation Plan (PR-sized steps)
 
-Paths are relative to repo root. Each step's file *creation* is one small PR
-(files finalized later are noted). Per D19, each step's `Files:` entry names each
-file as a backticked `path` token that `drift` extracts.
+Per `core/document-schema.md`, each step's `Files:` entry names files as backticked
+`path` tokens that `drift` extracts.
 
-**Step 1 — Plugin skeleton (PR).**
-Files: `.claude-plugin/plugin.json` (manifest; declares `commands/`, `agents/`,
-`hooks/hooks.json`); `.claude-plugin/marketplace.json` (`source: "./"`);
-`LICENSE`; `README.md` (stub, finalized Step 14).
-*Verify:* `/plugin marketplace add . && /plugin install egm` (resolves **C4**).
+**Step 1 — Plugin skeleton (PR).** ✅ done
+Files: `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `LICENSE`,
+`README.md` (stub, finalized Step 14).
+*Verify:* `/plugin marketplace add ./` + `/plugin install egm` (**C4 resolved**).
 
-**Step 2 — Core specs (PR).**
-Files: `core/methodology.md` (distilled EGM **+ the 9 steps** + URL);
-`core/document-schema.md` (frontmatter incl. `status` enum
-`discussing|drafting|in-review|approved|building|done`, `base`, `escalated`;
-Sections 0–3; the D19 `Files:` manifest convention); `core/config-schema.md`
-(`key: command` per line, run via `sh -c`; comments `#`; blank lines ignored);
-`core/change-template.md` (Problem/Solution/Testing guide); `snippets/claude-md.md`.
-*Verify:* readiness Goldfish parses this design against `document-schema.md`.
+**Step 2 — Core specs (PR).** ✅ done (updated by this revision)
+Files: `core/methodology.md`, `core/document-schema.md`, `core/config-schema.md`,
+`core/change-template.md`, `snippets/claude-md.md`.
+*Verify:* a readiness reviewer parses this design against `document-schema.md`
+(pre-Step-3 this was a generic stand-in, per D15).
 
-**Step 3 — Goldfish subagents (PR).** Read-only (`Read, Grep, Glob`); inputs by path.
+**Step 3 — Goldfish subagents (PR).** ✅ done
 Files: `agents/goldfish-comprehension.md`, `agents/goldfish-critic.md`,
 `agents/goldfish-readiness.md`, `agents/goldfish-code-reviewer.md`,
 `agents/goldfish-diagnostician.md`.
-*Verify:* each dispatchable as `subagent_type` (resolves **C2**). **GATE: the real
-Goldfish now re-review THIS design doc; blocking findings send us back to revise
-the design before Step 4+ — the self-review is not deferred to Step 14 (D15).**
+*Verify:* dispatchable as `subagent_type` (**C2 resolved**: namespaced
+`egm:goldfish-*`). **GATE: real Goldfish re-review this doc before Step 4+.** ✅ done
 
-**Step 4 — Helper scripts (PR).** Deterministic, unit-testable (D16).
-Files: `scripts/egm-branch.sh` (ensure `egm/<feature>` from base; collision check
-`base..HEAD` for a different `EGM-Feature`); `scripts/egm-diff.sh` (new-file-aware
-diff via `git add -N` then `git diff` → path; cleanup); `scripts/egm-cap.sh`
-(read/inc/reset a named counter in `.egm/state.json`); `scripts/egm-verify.sh`
-(run a `.egm/config` key with confirm-before-first-exec + change-hash).
-*Verify:* unit tests — new-file diff is non-empty; counter persists across calls;
-collision check flags a foreign trailer; verify prompts once per changed command.
+**Step 4 — Scripts pt.1 (PR).**
+Files: `scripts/egm-branch.sh`, `scripts/egm-verify.sh`.
+*Verify:* shell tests — `ensure` creates `egm/<feature>` from `merge-base(trunk,
+HEAD)` and exits 2 on a dirty tree; `check` exits 1 on a foreign `EGM-Feature`;
+`verify run` exits 3 with the command on stdout when unconfirmed, 0 after
+`confirm`, 4 on a missing key.
 
-**Step 5 — `init` + `.egm/config` (PR).**
+**Step 5 — Scripts pt.2 (PR).**
+Files: `scripts/egm-diff.sh`, `scripts/egm-cap.sh`.
+*Verify:* `diff write` includes a newly-created file and leaves the index clean;
+`treehash` changes when the worktree changes; `cap inc` persists across
+invocations and exits 1 at the limit.
+
+**Step 6 — `init` (PR).**
 Files: `commands/init.md`.
-*Verify:* Init test (JS + Python → expected `.egm/config`; ignore entries added).
+*Verify:* JS + Python samples produce the expected `.egm/config` (incl. `trunk`)
+and the three ignore entries.
 
-**Step 6 — No-Code hook (PR).**
-Files: `hooks/hooks.json` (matcher `"Edit\|Write\|MultiEdit\|NotebookEdit"`);
-`hooks/no_code_guard.sh` (stdin `.tool_name`/`.tool_input.file_path`; marker
-staleness TTL; branch resolve; fail-closed-if-fresh; exit 2 + stderr).
-*Verify:* a `Write`/`NotebookEdit` to source is blocked; `docs/` allowed; other
-branch allowed; stale marker allows+warns; fresh+unresolvable blocks
-(resolves **C3**, incl. stdin fields).
+**Step 7 — No-Code hook (PR).**
+Files: `hooks/hooks.json`, `hooks/no_code_guard.sh`.
+*Verify:* a `Write`/`NotebookEdit` to source is blocked while armed; `docs/` and
+`.egm/review/` pass; **writes to `.egm/active` and `.egm/state.json` are denied even
+when unarmed**; a different branch passes (**C3**: exit-2 vs JSON, stdin fields).
 
-**Step 7 — `design` part 1: session control + branch + discovery + Phase 1 (PR).**
-Files: `commands/design.md` (part 1) — resume/cancel/switch via `status`→phase;
-`egm-branch` ensure; arm marker; Phase 1a discovery + D18 file-confirm gate;
-Phase 1b discussion; approach gate.
-*Verify:* discovery works with/without READMEs; hook blocks mid-Phase-1; cancel
-disarms; resume re-enters at the right phase (resolves **C1**).
+**Step 8 — `design` (PR, one file, one PR).**
+Files: `commands/design.md`.
+*Verify:* end-to-end on a toy feature — discovery with and without READMEs, the
+hook blocks mid-Phase-1, verdicts land in `.egm/review/`, the cap escalates and
+`--override` is required, approval commits the doc (**C1**).
 
-**Step 8 — `design` part 2: draft + review loop (PR).**
-Files: `commands/design.md` (part 2) — Phase 2 draft; Phase 3 parallel dispatch,
-**raw verdicts at gate** (D17); `egm-cap` revise loop (3, persisted, D10);
-approve → disarm → commit doc (`EGM-Step: 0`).
-*Verify:* reaches approved on a clean doc; a seeded unclosable gap hard-stops,
-sets `escalated`, and a re-run resumes the count (no reset).
-
-**Step 9 — `build` (PR).** Orchestrates the Step-4 scripts (keeping this prompt thin).
-Files: `commands/build.md` — precondition `approved`; `egm-branch` collision;
-per-step implement → `egm-verify` → `egm-diff` → code-review → `egm-cap` → delete
-diff → accept → commit with trailers.
-*Verify:* one commit per step; new-file diffs non-empty; diff deleted pre-commit;
-changed `.egm/config` re-prompts; re-run after a cap stop resumes the count.
+**Step 9 — `build` (PR).**
+Files: `commands/build.md`.
+*Verify:* one commit per step; a tree modified after review is refused; a missing
+config key halts; exit-3 triggers a confirmation gate.
 
 **Step 10 — `fix` (PR).**
-Files: `commands/fix.md` — pause same-branch design; soft triviality gate;
-diagnostician proposes test; `egm-verify` RED→GREEN; `egm-diff`/code-review/`egm-cap`.
-*Verify:* Fix test — proposed test RED before, GREEN after.
+Files: `commands/fix.md`.
+*Verify:* proposed test is RED before and GREEN after.
 
 **Step 11 — `drift` (PR).**
-Files: `commands/drift.md` — parse the D19 manifest; file-existence divergence.
-*Verify:* detects a seeded missing/extra file from the manifest, not prose.
+Files: `commands/drift.md`.
+*Verify:* detects a seeded missing/extra file within manifest directories; writes
+nothing.
 
-**Step 12 — `bootstrap` (PR).**
-Files: `commands/bootstrap.md` — required `<dir>`; git-tracked (walk fallback);
-leaf→rollup→root; regenerate, no cache.
-*Verify:* sample subtree → README hierarchy; re-run regenerates.
+**Step 12 — `bootstrap` + summarizer (PR).**
+Files: `commands/bootstrap.md`, `agents/egm-summarizer.md`.
+*Verify:* a sample subtree yields leaf READMEs and rollups that list their covered
+leaf paths; re-running regenerates.
 
 **Step 13 — Tests / fixtures (PR).**
-Files: `tests/fixtures/gap-sample.md` (deliberate gap); `tests/run.md` (dogfood:
-readiness→NOT READY; comprehension→clean; init/hook/scripts/fix checks).
-*Verify:* run.md executes; fixture draws NOT READY.
+Files: `tests/fixtures/gap-sample.md`, `tests/run.md`, `tests/scripts/run-tests.sh`.
+*Verify:* the script harness runs the Step-4/5 shell tests and reports pass/fail;
+the fixture draws `NOT READY`.
 
 **Step 14 — README finalize + self-review (PR).**
-Files: `README.md` (install; six commands; honest mechanics incl. the
-mechanisms-vs-disciplines split); `docs/designs/egm.md` → `status: done`.
-*Verify:* the three real Goldfish on this doc are clean/triaged (D15).
+Files: `README.md`.
+*Verify:* the three Goldfish on this doc are clean/triaged; `docs/designs/egm.md`
+→ `status: done`.
 
 ### Build order
-1–4 foundations (skeleton → specs → agents → scripts); **after Step 3 the real
-Goldfish re-review this doc as a gate before 4+** (D15). 5 before 9. 6 before 7.
-7 before 8 (same file, two PRs). 8 before 9. 10–12 depend only on foundations.
-13–14 last.
+1–3 done (gate passed → this revision). 4–5 (scripts) before 9–10. 6 before 9.
+7 before 8. 8 before 9. 11–12 after foundations. 13–14 last.
 
-### Verification plan
-- **Self-review (primary):** three design Goldfish on this file (generic pre-build,
-  D15) — comprehension clean, readiness READY, critic triaged.
-- **Scripts (structural):** unit tests per Step 4 (new-file diff; persisted cap;
-  collision check; confirm-before-exec).
-- **No-Code test:** `Write`/`NotebookEdit` to source blocked; `docs/` allowed;
-  other/stale/fresh-unresolvable branches per §1.
-- **Isolation discipline:** dispatch prompts pass paths only (manual inspection);
-  raw verdicts appear at the gate.
-- **Fixture / Init / Fix tests:** as in Steps 13 / 5 / 10.
-- **Cap persistence:** re-running `design`/`build` after a hard stop resumes counts.
-- **Install test:** exposes `/egm:init|design|build|fix|drift|bootstrap` + five subagents.
+### Known limitations (accepted for v1)
+- **Shell bypass:** `Bash` is unmatched, so a determined model can write source or
+  remove the marker. The guard targets accidents.
+- **Helpers are not enforced:** skipping a script defeats its check (D5).
+- **Elephant context:** a long `build` accumulates the doc, diffs, and verdicts in
+  one session; compaction can erode it. `status: building` restores *where* it
+  stopped, not *why* earlier choices were made. Mitigation: the doc and the
+  per-round verdicts in `.egm/review/` are the durable record. Bounding this is v2.
+- **`fix` caps are per-invocation**; `.egm/state.json` is git-ignored.
+- **README accuracy is unverified**; `drift` checks existence, not correctness.
 
-### Scale note
-The loop reads **docs, not code**; `bootstrap` is size-sensitive and bounded by its
-required `<dir>`. A single flat `.egm/config` suits one project; polyglot/monorepo
-per-package commands are a v2 concern.
-
-### Implementation-time confirmations (builder tasks, NOT user tasks)
-- **C1 — Command namespace** (`/egm:design` vs `/egm-design`): Step 7. *Fallback:* rename files.
-- **C2 — Subagent dispatch** (`subagent_type` addressability/namespacing): Step 3. *Fallback:* adjust names.
-- **C3 — Hook contract** (exit 2 vs JSON `permissionDecision`; stdin fields; does the matcher fire per tool incl. `NotebookEdit`): Step 6. *Fallback:* use what the version honors.
-- **C4 — Marketplace `source` shape:** Step 1. *Fallback:* adjust `source`.
-
-### Known issues → resolve during implementation (punch-list)
-
-Real review findings deliberately routed to code + tests rather than more spec
-prose. Each lands in the cited step and is covered by that step's `*Verify:*`.
-
-- **`.egm/state.json` schema** (Step 4): define the shared object, e.g.
-  `{ "caps": { "design:<feature>": n, "build:<feature>:<k>": n, "fix:<id>": n },
-  "confirmed": { "<cmd-hash>": true } }`; `egm-cap` + `egm-verify` both use it.
-- **`fix` id derivation** (Step 10): derive a stable id (normalized issue URL, or
-  a required `--id` slug). If none is available, do NOT claim cross-invocation
-  capping for `fix`.
-- **`egm-diff` index hygiene** (Step 4): after `git add -N` + diff, reset the
-  intent-to-add entries so the later `git commit` is correct; specify the staging
-  state the commit step expects.
-- **`egm-branch` base + clean-tree** (Steps 4/7): require a clean tree; set
-  `base = merge-base(trunk, HEAD)`; refuse/warn when HEAD is off trunk.
-- **build/fix escalation durability** (Steps 8/9/10): `.egm/state.json` is
-  git-ignored, so a fresh clone resets a `build`/`fix` HARD-STOP. Persist the
-  escalation into a committed artifact (doc frontmatter or a trailer).
-- **Step 4 PR size** (Step 4): the four scripts are the safety-critical core;
-  split into ≥2 PRs (branch/verify are each substantial) rather than one.
-- **Script CLI contracts** (Step 4): pin arg order, stdout format, exit codes.
-- **`.egm/active` charset** (Steps 6/7): constrain feature names so the
-  `feature@branch@ts` split stays unambiguous.
-- **`build`/`run` config keys** (Step 5): decide whether they are exercised (e.g.
-  `run` in the reviewer testing-guide) or drop them from `init`'s prompt.
-- **`session` definition** (D7/Step 4): pin what bounds a "session" for the
-  confirm-before-exec set (e.g. first exec after `.egm/active` (re)arm), separate
-  from the persistent cap counters in the same file.
+### Implementation-time confirmations
+- **C1 — Command namespace:** Step 8. *Fallback:* rename command files.
+- **C2 — ✅ resolved:** plugin agents dispatch as `egm:<name>`.
+- **C3 — Hook contract** (exit 2 vs JSON `permissionDecision`; stdin field names;
+  does the matcher fire for `NotebookEdit`): Step 7. *Fallback:* use what the
+  installed version honors.
+- **C4 — ✅ resolved:** marketplace source `./` works.

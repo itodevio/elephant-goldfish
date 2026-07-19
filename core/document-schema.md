@@ -11,7 +11,7 @@ feature: <slug>            # required; matches the filename and the EGM-Feature 
 status: <enum>             # required; see the status enum below
 created: <YYYY-MM-DD>      # required
 branch: <git branch>       # the feature branch (egm/<feature>) the work lives on
-base: <git ref>            # the trunk point the branch was cut from (merge-base target)
+base: <git ref>            # ALWAYS merge-base(trunk, HEAD); `trunk` comes from .egm/config
 description: <one line>    # a deliberate one-line summary
 escalated: <true|false>    # optional; set true when a capped review loop hard-stops
 ---
