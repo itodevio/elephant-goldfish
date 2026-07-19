@@ -450,9 +450,12 @@ Files: `commands/fix.md`.
 *Verify:* proposed test is RED before and GREEN after.
 
 **Step 11 — `drift` (PR).**
-Files: `commands/drift.md`.
+Files: `commands/drift.md` (report-only), `scripts/egm-manifest.sh` (deterministic
+`Files:` extraction + frontmatter reads, so the parse is tested rather than
+eyeballed by the model).
 *Verify:* detects a seeded missing/extra file within manifest directories; writes
-nothing.
+nothing; extraction round-trips this repo's own design doc and one authored by a
+different session.
 
 **Step 12 — `bootstrap` + summarizer (PR).**
 Files: `commands/bootstrap.md`, `agents/egm-summarizer.md`.
