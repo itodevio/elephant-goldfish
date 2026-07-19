@@ -73,6 +73,10 @@ for b in blocks:
         # extension-less files like LICENSE, Makefile, Dockerfile.
         if not tok or " " in tok:
             continue
+        # Reject obvious non-paths: a colon means it is prose or a label (e.g. a
+        # backticked `Files:` used mid-sentence inside the entry), not a filename.
+        if ":" in tok:
+            continue
         if tok not in seen:
             seen.add(tok)
             out.append(tok)

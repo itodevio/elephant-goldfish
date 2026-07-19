@@ -44,7 +44,12 @@ escalated: <true|false>    # optional; set true when a capped review loop hard-s
 Each Section-3 step lists the files it creates/modifies. **Every file is written
 as a backticked `` `path` `` token.** `/egm:drift` extracts the backticked tokens
 from each step and ignores surrounding prose and parenthetical rationale — so the
-list stays human-readable while remaining machine-parseable. Example:
+list stays human-readable while remaining machine-parseable.
+
+**Inside a `Files:` entry, use backticks for paths and nothing else.** Backticking
+a term mid-sentence there (a key name, a label) makes it indistinguishable from a
+filename and it will be reported as missing. Write such prose plainly, or keep it
+out of the entry. Example:
 
 ```
 **Step 4 — Helper scripts (PR).**
