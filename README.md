@@ -28,6 +28,12 @@ subagents stress-test whether it stands on its own **before any code is written*
 /plugin install egm
 ```
 
+Then **restart Claude Code**. Commands and agents are picked up on install, but
+**hooks are registered at session start** — so the No-Code guard is not active
+until you start a new session. (The plugin is copied into
+`~/.claude/plugins/cache/…` and pinned to a commit, so re-run `/plugin install`
+after changing the plugin, then restart again.)
+
 ## License
 
 MIT — see [LICENSE](LICENSE).

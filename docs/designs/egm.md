@@ -467,7 +467,12 @@ Files: `README.md`.
 - **C2 — ✅ resolved:** plugin agents dispatch as `egm:<name>`.
 - **C3 — Hook contract** (exit 2 vs JSON `permissionDecision`; stdin field names;
   does the matcher fire for `NotebookEdit`): Step 7. *Fallback:* use what the
-  installed version honors.
+  installed version honors. **Partially resolved:** the guard's own logic is
+  verified (16/16), and the installed snapshot contains a correct `hooks.json`
+  plus an executable guard — but **hooks are registered at session start**, so a
+  mid-session `/plugin install` does not activate them and a live write probe was
+  not blocked. Re-test after a session restart. Consequence for users: installing
+  the plugin is not enough, they must restart (documented in the README).
 - **C4 — ✅ resolved:** marketplace source `./` works.
 - **C5 — `${CLAUDE_PLUGIN_ROOT}`** is populated when a plugin command runs, so
   helpers can be invoked by absolute path: Step 6. *Fallback:* derive the plugin
