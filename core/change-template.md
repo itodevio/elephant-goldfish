@@ -21,26 +21,27 @@ result — how a reviewer confirms this change is correct>
 
 EGM-Feature: <feature-slug>
 EGM-Step: <k>
-Co-Authored-By: Claude <noreply@anthropic.com>
 ```
 
 ## Rules
 
-- **ALL trailers form ONE contiguous block** at the very end — including
-  `Co-Authored-By`. Git only treats the *last contiguous block* as trailers, so a
-  single blank line anywhere in that block silently orphans everything above it.
+- **The trailers form ONE contiguous block at the very end**, with no blank lines
+  inside it and **nothing appended after it**. Git only parses the *last*
+  contiguous block as trailers, so a single blank line silently orphans everything
+  above it:
 
   ```
-  WRONG — EGM trailers are invisible to %(trailers):     RIGHT:
-      EGM-Feature: note-search                               EGM-Feature: note-search
-      EGM-Step: 1                                            EGM-Step: 1
-                        ← blank line breaks it               Co-Authored-By: Claude <noreply@anthropic.com>
-      Co-Authored-By: Claude <noreply@anthropic.com>
+  WRONG — invisible to %(trailers):        RIGHT:
+      EGM-Feature: note-search                 EGM-Feature: note-search
+      EGM-Step: 1                              EGM-Step: 1
+                     ← blank line breaks it
+      Some-Other-Trailer: x
   ```
 
-  This is easy to get wrong because appending `Co-Authored-By` after a blank line
-  is a common habit, and because `git commit -m "msg" -m "EGM-Feature: x"` inserts
-  blank lines between every `-m`. Use a **single `-m` with newlines**.
+  The usual causes are `git commit -m "msg" -m "EGM-Feature: x" -m "EGM-Step: 1"`
+  (git inserts a blank line between every `-m`) and appending an extra trailer
+  after a gap. Use a **single `-m` with newlines**, and keep any additional
+  trailers inside the same block.
 
   Verify with `git log -1 --format='%(trailers:key=EGM-Feature,valueonly)'` — empty
   output means the block is malformed. (`egm-branch check` scans raw message lines

@@ -104,17 +104,16 @@ Then delete the diff file and commit using `core/change-template.md`:
 - subject `<type>(<feature>): <short summary>`
 - **Problem / Solution / Testing guide** — the testing guide names the real
   `.egm/config` commands a reviewer should run, plus any manual check
-- trailers as **one contiguous block with no blank lines anywhere in it** —
-  `Co-Authored-By` goes *inside* the block, not after a gap:
+- trailers as **one contiguous block at the very end**, nothing appended after it:
   ```
   EGM-Feature: $1
   EGM-Step: <k>
-  Co-Authored-By: Claude <noreply@anthropic.com>
   ```
-  A blank line before `Co-Authored-By` silently orphans the EGM trailers (git only
-  parses the last contiguous block). Use a single `-m` with newlines, then confirm
-  with `git log -1 --format='%(trailers:key=EGM-Step,valueonly)'` — empty means you
-  broke it and the commit has no usable provenance.
+  A blank line inside the block, or an extra trailer after a gap, silently orphans
+  the EGM trailers (git only parses the last contiguous block). Use a single `-m`
+  with newlines, then confirm with
+  `git log -1 --format='%(trailers:key=EGM-Step,valueonly)'` — empty means you broke
+  it and the commit has no usable provenance.
 
 **Never push.** v1 commits only; the human opens a PR if they want one.
 
