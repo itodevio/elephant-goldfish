@@ -146,5 +146,17 @@ commit the doc using `${CLAUDE_PLUGIN_ROOT}/core/change-template.md`:
 
 **Do not push.** v1 commits only; the human opens a PR if they want one.
 
-Finish by telling them: the doc path, the approved status, and that `/egm:build $1`
-is the next step.
+## Step 5 — Hand off. Do not build.
+
+**`/egm:design` never implements the feature.** Stop here and tell the human to
+open a **new session** and run `/egm:build $1` there.
+
+Say why, briefly, because it is the point rather than a formality: the approved
+document — not this conversation — is what carries the intent. A fresh builder
+that can work from the doc alone is the proof that the doc is genuinely
+self-contained; if it cannot, that is a defect worth finding. It also keeps the
+build from inheriting this session's discovery, argument, drafts and reviewer
+verdicts, which would crowd out the context the build actually needs.
+
+Report: the doc path, `status: approved`, the branch, and that next step. Then end.
+
