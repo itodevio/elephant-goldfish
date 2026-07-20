@@ -1,6 +1,6 @@
 ---
 feature: egm
-status: approved
+status: done
 created: 2026-07-18
 branch: main
 base: main
@@ -124,23 +124,41 @@ that it stands on its own *before* code is written.
 
 ```json
 {
-  "caps":      { "design:<feature>": 2, "build:<feature>:<k>": 1, "fix:<invocation>": 0 },
-  "confirmed": { "<sha256-of-command-string>": true },
-  "review":    { "build:<feature>:<k>": "<worktree-tree-hash-at-review>" }
+  "caps":      { "design:<feature>": 2, "build:<feature>:<k>": 1, "fix:<slug>": 0 },
+  "confirmed": { "<sha256-of-command-string>": true }
 }
 ```
 Scripts create the file if absent; a malformed file is reported and treated as
 empty (never silently overwritten). Single-writer assumption — concurrent EGM
 sessions are a non-goal.
 
+**The review tree hash does NOT live here.** An earlier draft put it in
+`state.json`, which was unimplementable: `egm-diff` only *prints* the hash, no
+script has a `record` subcommand, and the No-Code guard denies writes to
+`state.json` — so the D8 binding had no possible writer. It is instead written by
+redirect to **`.egm/review/<feature>.step-<k>.treehash`**, which the guard
+allow-lists and the model can write directly:
+
+```bash
+egm-diff.sh treehash > .egm/review/<feature>.step-<k>.treehash   # at review time
+[ "$(egm-diff.sh treehash)" = "$(cat .egm/review/<feature>.step-<k>.treehash)" ]  # before commit
+```
+
+**Confirmation lifetime.** `confirmed` is keyed by `sha256(command)` in a
+persisted file, so a confirmation lasts **until that command's text changes** —
+not until the invocation ends. Editing `.egm/config` re-prompts; re-running
+`/egm:build` does not. (An earlier D18 said "per invocation", which contradicted
+this schema; the schema is what ships.)
+
 ### Helper script contracts (normative)
 
 | Script | Invocation | stdout | Exit |
 |---|---|---|---|
 | `egm-branch.sh` | `ensure <feature>` / `check <feature>` | branch name / collision report | `0` ok, `1` collision, `2` dirty tree or bad trunk |
-| `egm-verify.sh` | `run <key>` | the command echoed, then its output | `0` pass, `1` fail, `3` **needs confirmation** (see below), `4` key missing |
+| `egm-verify.sh` | `run <key>` / `confirm <key>` | `run`: the command echoed, then its output. `confirm`: the recorded command | `0` pass/recorded, `1` fail, `3` **needs confirmation** (see below), `4` key missing |
 | `egm-diff.sh` | `write <out-path>` / `treehash` | path written / tree hash | `0` ok, `1` git error |
-| `egm-cap.sh` | `get <name>` / `inc <name> <limit>` / `reset <name>` | current count | `0` ok, `1` at/over cap |
+| `egm-cap.sh` | `get <name>` / `inc <name> <limit>` / `reset <name>` | current count | `0` ok, `1` at/over cap. `inc` increments **then** compares, and the counter still advances when it returns 1 |
+| `egm-manifest.sh` | `paths <doc>` / `status <doc>` / `feature <doc>` | `paths`: one path per line, de-duplicated; `status`/`feature`: the frontmatter value | `0` ok, `1` unreadable doc |
 
 - **How commands reach the scripts.** The plugin is installed from its own repo
   but runs inside a *target* project, so commands invoke helpers by absolute
@@ -203,9 +221,12 @@ sessions are a non-goal.
   │     │     pass prior rounds by path, so round n sees what n-1 already settled
   │     ├─ present raw verdicts at the gate → approve / revise / re-review
   │     └─ egm-cap design:<feature> (3); on cap → `escalated: true`, status stays
-  │           in-review; advancing requires `/egm:design <feature> --override`
+  │           in-review; advancing requires `/egm:design <feature> --override`,
+  │           which clears `escalated` AND resets the cap counter (otherwise the
+  │           next round is instantly capped again); it grants a fresh budget, not
+  │           unlimited rounds
   └─ approve → status: approved; disarm; commit the doc (EGM-Step: 0; no push)
-       → then STOP. Tell the human to run /egm:build in a NEW session (D20).
+       → then STOP. Tell the human to run /egm:build in a NEW session (D19).
          `design` never builds.
 ```
 
@@ -229,20 +250,24 @@ marker is cleared with `/egm:design <feature>` → cancel, or `rm .egm/active`.
 ### Data flow — `build`
 
 ```
-/egm:build <feature>          ← run in a FRESH session, not the Elephant's (D20)
+/egm:build <feature>          ← run in a FRESH session, not the Elephant's (D19)
   ├─ treat docs/designs/<feature>.md as the SOLE source of intent; assume no
   │     prior conversation exists. If the doc is not enough to build from, that is
   │     a defect in the doc — report it, do not reconstruct it from memory.
-  ├─ require status ∈ {approved, building}; `building` ⇒ resume
+  ├─ require status ∈ {approved, building}; `building` ⇒ resume at k+1, where k is
+  │     the highest EGM-Step trailer found in base..HEAD for this feature (git is
+  │     the source of truth — .egm/state.json is git-ignored and may be absent)
   ├─ egm-branch check <feature> (exit 1 ⇒ branch carries another feature)
   ├─ status: building
   ├─ FOR EACH plan step k:
   │     ├─ implement that step's Files:
   │     ├─ egm-verify run test|typecheck|lint  (exit 3 ⇒ ask + confirm; 4 ⇒ halt)
-  │     ├─ egm-diff write .egm/review/step-k.diff  + record tree hash
-  │     ├─ goldfish-code-reviewer by PATH; verdicts to .egm/review/step-k.round-n.md
+  │     ├─ egm-diff write .egm/review/<feature>.step-k.diff
+  │     │     egm-diff treehash > .egm/review/<feature>.step-k.treehash
+  │     ├─ goldfish-code-reviewer by PATH; verdicts to
+  │     │     .egm/review/<feature>.step-k.round-n.md
   │     │     egm-cap build:<feature>:k (5); on cap → hard stop + escalate
-  │     ├─ accept gate → egm-diff treehash MUST match the recorded hash, else redo
+  │     ├─ accept gate → egm-diff treehash MUST equal the .treehash file, else redo
   │     └─ commit (change-template msg + EGM-Feature/EGM-Step: k); never push
   └─ all accepted → status: done
 ```
@@ -256,7 +281,8 @@ marker is cleared with `/egm:design <feature>` → cancel, or `rm .egm/active`.
   ├─ goldfish-diagnostician (read-only) → root cause + a PROPOSED failing test
   ├─ Elephant writes the test → egm-verify run test (CONFIRM RED)
   ├─ minimal fix                → egm-verify run test (expect GREEN)
-  ├─ egm-diff → goldfish-code-reviewer by PATH; egm-cap fix:<invocation> (5)
+  ├─ egm-diff write + treehash (same D8 binding as build); goldfish-code-reviewer
+  │     by PATH; egm-cap fix:<slug> (5), <slug> derived from the bug description
   └─ accept gate
 ```
 `fix` caps are **per invocation** (it has no durable identity) — stated, not
@@ -281,6 +307,13 @@ claimed otherwise.
 ```
 Regenerates each run (no cache). Output is unverified LLM text and **must be
 human-reviewed**.
+
+**Overwrite policy.** `bootstrap` clobbers generated READMEs, which is destructive
+if a human wrote one. So: `egm-summarizer` preserves human-authored prose it finds
+in an existing README and refreshes the file list around it, and `bootstrap` gates
+on `AskUserQuestion` before overwriting READMEs it did not generate. The summarizer
+holds `Write` while the No-Code guard is *not* armed, so it is additionally
+constrained to writing exactly one `README.md` per dispatch and nothing else.
 
 ### Distribution
 
@@ -370,10 +403,15 @@ blocks); `goldfish-code-reviewer` gives each finding `FIX` or `REBUT`;
 READMEs; `egm-summarizer` (Write-capable) preserves the per-directory context
 isolation that makes `bootstrap` worth doing.
 
-**D18 — "Session" = one command invocation.** Confirmations re-fire per
-`/egm:build` or `/egm:fix` run. Simple, and it works for `fix`, which arms no marker.
+**D18 — Confirmation lifetime = per command *version*, not per invocation.**
+`confirmed` is keyed by `sha256(command)` in a persisted, git-ignored file, so a
+confirmed command stays confirmed until its text changes; editing `.egm/config`
+re-prompts, re-running `/egm:build` does not. An earlier draft said "per
+invocation", which the schema contradicted — a reviewer caught the two claims
+disagreeing. This is the weaker but honest reading: the gate exists so a human sees
+a committed, executable string *once*, not to re-ask on every run.
 
-**D19b — `build` runs in a FRESH session, not the Elephant's.** When `design`
+**D19 — `build` runs in a FRESH session, not the Elephant's.** When `design`
 approves a doc it stops and tells the human to run `/egm:build` in a new session;
 `design` never builds. Reasons, in order of weight: (1) it is the framework's own
 thesis — `sizeof(docs) << sizeof(code)` means the *document* carries intent, so if
@@ -424,46 +462,46 @@ Files: `agents/goldfish-comprehension.md`, `agents/goldfish-critic.md`,
 *Verify:* dispatchable as `subagent_type` (**C2 resolved**: namespaced
 `egm:goldfish-*`). **GATE: real Goldfish re-review this doc before Step 4+.** ✅ done
 
-**Step 4 — Scripts pt.1 (PR).**
+**Step 4 ✅ — Scripts pt.1 (PR).**
 Files: `scripts/egm-branch.sh`, `scripts/egm-verify.sh`.
 *Verify:* shell tests — `ensure` creates `egm/<feature>` from `merge-base(trunk,
 HEAD)` and exits 2 on a dirty tree; `check` exits 1 on a foreign `EGM-Feature`;
 `verify run` exits 3 with the command on stdout when unconfirmed, 0 after
 `confirm`, 4 on a missing key.
 
-**Step 5 — Scripts pt.2 (PR).**
+**Step 5 ✅ — Scripts pt.2 (PR).**
 Files: `scripts/egm-diff.sh`, `scripts/egm-cap.sh`.
 *Verify:* `diff write` includes a newly-created file and leaves the index clean;
 `treehash` changes when the worktree changes; `cap inc` persists across
 invocations and exits 1 at the limit.
 
-**Step 6 — `init` (PR).**
+**Step 6 ✅ — `init` (PR).**
 Files: `commands/init.md`.
 *Verify:* JS + Python samples produce the expected `.egm/config` (incl. `trunk`)
 and the three ignore entries.
 
-**Step 7 — No-Code hook (PR).**
+**Step 7 ✅ — No-Code hook (PR).**
 Files: `hooks/hooks.json`, `hooks/no_code_guard.sh`.
 *Verify:* a `Write`/`NotebookEdit` to source is blocked while armed; `docs/` and
 `.egm/review/` pass; **writes to `.egm/active` and `.egm/state.json` are denied even
 when unarmed**; a different branch passes (**C3**: exit-2 vs JSON, stdin fields).
 
-**Step 8 — `design` (PR, one file, one PR).**
+**Step 8 ✅ — `design` (PR, one file, one PR).**
 Files: `commands/design.md`.
 *Verify:* end-to-end on a toy feature — discovery with and without READMEs, the
 hook blocks mid-Phase-1, verdicts land in `.egm/review/`, the cap escalates and
 `--override` is required, approval commits the doc (**C1**).
 
-**Step 9 — `build` (PR).**
+**Step 9 ✅ — `build` (PR).**
 Files: `commands/build.md`.
 *Verify:* one commit per step; a tree modified after review is refused; a missing
 config key halts; exit-3 triggers a confirmation gate.
 
-**Step 10 — `fix` (PR).**
+**Step 10 ✅ — `fix` (PR).**
 Files: `commands/fix.md`.
 *Verify:* proposed test is RED before and GREEN after.
 
-**Step 11 — `drift` (PR).**
+**Step 11 ✅ — `drift` (PR).**
 Files: `commands/drift.md` (report-only), `scripts/egm-manifest.sh` (deterministic
 manifest extraction + frontmatter reads, so the parse is tested rather than
 eyeballed by the model).
@@ -471,17 +509,17 @@ eyeballed by the model).
 nothing; extraction round-trips this repo's own design doc and one authored by a
 different session.
 
-**Step 12 — `bootstrap` + summarizer (PR).**
+**Step 12 ✅ — `bootstrap` + summarizer (PR).**
 Files: `commands/bootstrap.md`, `agents/egm-summarizer.md`.
 *Verify:* a sample subtree yields leaf READMEs and rollups that list their covered
 leaf paths; re-running regenerates.
 
-**Step 13 — Tests / fixtures (PR).**
+**Step 13 ✅ — Tests / fixtures (PR).**
 Files: `tests/fixtures/gap-sample.md`, `tests/run.md`, `tests/scripts/run-tests.sh`.
 *Verify:* the script harness runs the Step-4/5 shell tests and reports pass/fail;
 the fixture draws `NOT READY`.
 
-**Step 14 — README finalize + self-review (PR).**
+**Step 14 ✅ — README finalize + self-review (PR).**
 Files: `README.md`.
 *Verify:* the three Goldfish on this doc are clean/triaged; `docs/designs/egm.md`
 → `status: done`.
@@ -494,7 +532,7 @@ Files: `README.md`.
 - **Shell bypass:** `Bash` is unmatched, so a determined model can write source or
   remove the marker. The guard targets accidents.
 - **Helpers are not enforced:** skipping a script defeats its check (D5).
-- **Session context:** largely designed out by D19b — `build` starts fresh from the
+- **Session context:** largely designed out by D19 — `build` starts fresh from the
   doc instead of inheriting the design conversation. A very long build can still
   fill its own session; `status: building` plus `.egm/state.json` let it resume in
   another one, and the doc plus `.egm/review/` remain the durable record of *why*.

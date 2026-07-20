@@ -49,6 +49,18 @@ a wrong summary survives.
 
 Finish with `$1` itself: a short overview of the subtree.
 
+## Step 3b — Do not clobber human writing
+
+`bootstrap` regenerates, which is destructive if someone hand-wrote a README.
+Before overwriting a README that EGM did not generate, **ask** via
+`AskUserQuestion`. The summarizer preserves human prose it finds and refreshes the
+file list around it, but a wholesale regeneration can still lose work — and losing
+someone's notes to replace them with generated text is a bad trade.
+
+The summarizer holds `Write` (it must, to produce READMEs) and the No-Code guard is
+not armed during `bootstrap`, so nothing structurally stops it writing elsewhere.
+Give each dispatch exactly one `README.md` target and expect nothing else to change.
+
 ## Step 4 — Report, do not commit
 
 Show the tree of READMEs written and anything the summarizers flagged as unclear.

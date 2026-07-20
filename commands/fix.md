@@ -84,8 +84,12 @@ than piling on changes.
 
 ```bash
 "${CLAUDE_PLUGIN_ROOT}/scripts/egm-diff.sh" write .egm/review/fix-<slug>.diff
-"${CLAUDE_PLUGIN_ROOT}/scripts/egm-diff.sh" treehash        # record it
+"${CLAUDE_PLUGIN_ROOT}/scripts/egm-diff.sh" treehash > .egm/review/fix-<slug>.treehash
 ```
+`<slug>` is a short kebab-case identifier you derive from the bug (e.g.
+`search-case-sensitivity`); it keys both the review files and the cap counter.
+The hash goes in a file under `.egm/review/`, not `.egm/state.json` — the guard
+denies writes to `state.json`.
 
 Dispatch **`egm:goldfish-code-reviewer`** with **paths only** (the diff file). Send
 no rationale and no prior chat. Persist its verdict to
@@ -105,10 +109,10 @@ Show the human the change, the red→green evidence, and the reviewer's **raw**
 verdict before any summary of your own. `AskUserQuestion`: accept / keep fixing /
 abort.
 
-On accept, re-run `egm-diff.sh treehash` — **it must equal the value recorded in
-Step 5.** If it differs, the tree changed after review; re-diff and re-review
-rather than committing bytes nobody reviewed. Then delete the diff file and commit
-per the change template:
+On accept, re-run `egm-diff.sh treehash` — **it must equal
+`.egm/review/fix-<slug>.treehash`.** If it differs, the tree changed after review;
+re-diff and re-review rather than committing bytes nobody reviewed. Then delete the
+diff and treehash files and commit per the change template:
 
 - subject `fix(<area>): <what was wrong>`
 - Problem / Solution / Testing guide — the testing guide names the test that was

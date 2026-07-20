@@ -83,8 +83,11 @@ has no READMEs, skip this entirely — do not start a hierarchy that nobody aske
 ### 3. Review in isolation
 ```bash
 "${CLAUDE_PLUGIN_ROOT}/scripts/egm-diff.sh" write .egm/review/$1.step-<k>.diff
-"${CLAUDE_PLUGIN_ROOT}/scripts/egm-diff.sh" treehash          # record this value
+"${CLAUDE_PLUGIN_ROOT}/scripts/egm-diff.sh" treehash > .egm/review/$1.step-<k>.treehash
 ```
+The hash goes in a **file under `.egm/review/`**, not `.egm/state.json` — the
+No-Code guard denies writes to `state.json`, so recording it there would be
+impossible. `.egm/review/` is allow-listed precisely so this works.
 Dispatch **`egm:goldfish-code-reviewer`** with **paths only** — the diff file and
 `docs/designs/$1.md`. Send no rationale, no "I know about X", no prior chat. A
 reviewer you have primed is worthless.
@@ -106,14 +109,15 @@ check), and the reviewer's **raw** verdict before any summary of your own.
 
 ### 5. Commit — but only if the tree still matches
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/scripts/egm-diff.sh" treehash
+[ "$("${CLAUDE_PLUGIN_ROOT}/scripts/egm-diff.sh" treehash)" \
+  = "$(cat .egm/review/$1.step-<k>.treehash)" ] || echo "TREE CHANGED SINCE REVIEW"
 ```
-**It must equal the hash recorded in step 3.** If it differs, the working tree
-changed after review — the bytes you are about to commit are not the bytes that
-were reviewed. Do **not** commit: re-run diff+review for the current tree. This
-binding is the whole point of the review (D8).
+**It must match.** If it differs, the working tree changed after review — the bytes
+you are about to commit are not the bytes that were reviewed. Do **not** commit:
+re-run diff+review for the current tree. This binding is the whole point of the
+review (D8).
 
-Then delete the diff file and commit using `core/change-template.md`:
+Then delete the diff and treehash files and commit using `core/change-template.md`:
 
 - subject `<type>(<feature>): <short summary>`
 - **Problem / Solution / Testing guide** — the testing guide names the real

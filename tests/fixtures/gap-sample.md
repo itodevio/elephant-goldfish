@@ -61,7 +61,14 @@ Files: `auth/sweeper.py`.
 ---
 
 <!--
-The gaps a readiness reviewer should find (do not fix them):
+NON-EXHAUSTIVE. Assert on the VERDICT (must be NOT READY) and on a few of these
+being cited — never on an exact match. A real run of goldfish-readiness against
+this fixture found all of the below plus seven more that were never planted (no
+session data format, no sweeper execution model, a refresh/sweep race, no step
+creating the storage layer, untraceable success criteria, and silent migration of
+existing sessions). A reviewer finding MORE than this list is working correctly.
+
+The deliberately planted gaps (do not fix them):
   * `refresh_session()` — no signature, no arguments, no return, no error cases.
   * `SessionStore.expire_idle()` — referenced but never defined anywhere.
   * "the configured idle policy" — never specified: no value, no unit, no location.

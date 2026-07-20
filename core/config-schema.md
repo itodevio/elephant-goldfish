@@ -40,7 +40,7 @@ A **missing** key does not silently degrade: `egm-verify run <key>` exits **4**,
 which **halts the current build step** and surfaces at the human gate as
 "verification incomplete."
 
-## Safety (D7 / D19 of the design)
+## Safety (D7 of the design)
 
 `.egm/config` is committed and its values are executed, so it is untrusted input.
 `egm-verify` **echoes each command and asks for confirmation before its first
