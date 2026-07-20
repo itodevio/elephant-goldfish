@@ -361,6 +361,20 @@ neutralize hostile config.
 `egm-diff` records a worktree tree hash at review time and `build` refuses to
 commit if it changed — closing the "edit after review" hole. `build` never pushes.
 
+*How much this actually buys (kept deliberately, with eyes open):* the window it
+guards is real — the fix-or-rebut loop edits code **after** the reviewer saw it, so
+a step that fixes a finding and commits without re-reviewing commits unreviewed
+bytes. But the check is **invoked by the same discipline that would have prevented
+the problem**: a model obedient enough to compare the hash was probably obedient
+enough to re-review, and a determined one simply skips both. So it does not defend
+against a bad actor, and it only catches an oddly specific partial compliance.
+Its real value is narrower than "binding" suggests: **it surfaces the divergence to
+the human at the accept gate** — the one moment a person is actually looking, and
+the one participant whose attention is not defeated by the same failure mode. Kept
+because that costs one subcommand and one file; a future maintainer who wants the
+complexity gone should also delete the claim in success criterion 4, not just the
+mechanism.
+
 **D9 — Reviewer isolation is a fresh read-only context; the rest is discipline.**
 Inputs by path and raw-verdict surfacing are prompt-level. Verdicts are persisted
 to `.egm/review/` so rounds accumulate instead of relying on the Elephant's memory.
