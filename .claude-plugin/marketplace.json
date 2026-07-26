@@ -1,0 +1,13 @@
+{
+  "name": "egm-marketplace",
+  "owner": {
+    "name": "italoaa"
+  },
+  "plugins": [
+    {
+      "name": "egm",
+      "source": "./",
+      "description": "Elephant-Goldfish Model — spec-driven development for Claude Code."
+    }
+  ]
+}
