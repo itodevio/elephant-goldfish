@@ -11,6 +11,7 @@ One `key: command` per line. The value (everything after the first `: `) is the
 
 ```
 # .egm/config — real commands for THIS project (edit via /egm:init)
+trunk: main
 test: pytest -q
 typecheck: mypy .
 lint: ruff check .
@@ -22,14 +23,18 @@ run: python -m myapp
 
 | Key | Used by | Meaning |
 | :--- | :--- | :--- |
+| `trunk` | `egm-branch` | The trunk ref (default `main`). `base` is **always** `merge-base(trunk, HEAD)` — this is the single definition of `base` used by branch creation, the collision check, and diffs. |
 | `test` | `build`, `fix` | Run the test suite (must exit non-zero on failure). |
 | `typecheck` | `build` | Static type check, if any. |
 | `lint` | `build` | Linter, if any. |
 | `build` | `build` | Optional build/compile step. |
 | `run` | testing-guide | How to run the app; surfaced in the reviewer's testing guide. |
 
-A **missing** key is reported loudly (verification is known-degraded) rather than
-silently skipped.
+`trunk` is a plain git ref, not a command. All other values are commands.
+
+A **missing** key does not silently degrade: `egm-verify run <key>` exits **4**,
+which **halts the current build step** and surfaces at the human gate as
+"verification incomplete."
 
 ## Safety (D7 / D19 of the design)
 
