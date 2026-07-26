@@ -30,7 +30,11 @@ run: python -m myapp
 | `build` | `build` | Optional build/compile step. |
 | `run` | testing-guide | How to run the app; surfaced in the reviewer's testing guide. |
 
-`trunk` is a plain git ref, not a command. All other values are commands.
+`trunk` is a plain git ref, not a command. `test`, `typecheck`, `lint` and `build`
+**must be executable commands** — `egm-verify` runs them via `sh -c`. `run` is the
+one exception: it is only ever *quoted* into a reviewer's testing guide and is
+never executed, so when a project has no single start command it may be a
+human-readable instruction instead (e.g. "use the /egm:* slash commands").
 
 A **missing** key does not silently degrade: `egm-verify run <key>` exits **4**,
 which **halts the current build step** and surfaces at the human gate as

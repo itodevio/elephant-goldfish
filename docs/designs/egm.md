@@ -142,6 +142,12 @@ sessions are a non-goal.
 | `egm-diff.sh` | `write <out-path>` / `treehash` | path written / tree hash | `0` ok, `1` git error |
 | `egm-cap.sh` | `get <name>` / `inc <name> <limit>` / `reset <name>` | current count | `0` ok, `1` at/over cap |
 
+- **How commands reach the scripts.** The plugin is installed from its own repo
+  but runs inside a *target* project, so commands invoke helpers by absolute
+  plugin path: **`${CLAUDE_PLUGIN_ROOT}/scripts/egm-*.sh`**, executed with the
+  target repo as cwd. Nothing is copied into the target project. (Confirmation
+  **C5** — verify the variable is populated at runtime; fallback: resolve the
+  plugin root from the command file's own location.)
 - **`trunk`** comes from `.egm/config` (`trunk: main` by default). `base` is
   always `merge-base(trunk, HEAD)` — one definition, everywhere.
 - **`egm-verify` cannot prompt.** A script run through Bash has no human at stdin.
@@ -459,7 +465,14 @@ Files: `README.md`.
 ### Implementation-time confirmations
 - **C1 — Command namespace:** Step 8. *Fallback:* rename command files.
 - **C2 — ✅ resolved:** plugin agents dispatch as `egm:<name>`.
-- **C3 — Hook contract** (exit 2 vs JSON `permissionDecision`; stdin field names;
-  does the matcher fire for `NotebookEdit`): Step 7. *Fallback:* use what the
-  installed version honors.
+- **C3 — ✅ resolved (live, post-restart).** `PreToolUse` blocks on **exit 2** and
+  surfaces the guard's stderr to the model verbatim. Confirmed in a running
+  session: a `Write` to `scripts/probe.sh` while armed was **refused**; a `Write`
+  under `docs/` was **allowed**; and a `Write` to `.egm/active` — the model
+  attempting to disarm the guard — was **refused**. Caveat learned the hard way:
+  **hooks register at session start**, so `/plugin install` alone leaves the guard
+  inactive until a restart (documented in the README).
 - **C4 — ✅ resolved:** marketplace source `./` works.
+- **C5 — ✅ resolved.** `${CLAUDE_PLUGIN_ROOT}` is expanded in `hooks.json`; the
+  guard ran from the installed plugin path against the *target* repo's cwd. The
+  same form is therefore safe for `commands/*` to invoke `scripts/egm-*.sh`.
