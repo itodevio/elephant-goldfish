@@ -205,6 +205,8 @@ sessions are a non-goal.
   │     └─ egm-cap design:<feature> (3); on cap → `escalated: true`, status stays
   │           in-review; advancing requires `/egm:design <feature> --override`
   └─ approve → status: approved; disarm; commit the doc (EGM-Step: 0; no push)
+       → then STOP. Tell the human to run /egm:build in a NEW session (D20).
+         `design` never builds.
 ```
 
 ### Data flow — No-Code hook (the one structural mechanism)
@@ -227,7 +229,10 @@ marker is cleared with `/egm:design <feature>` → cancel, or `rm .egm/active`.
 ### Data flow — `build`
 
 ```
-/egm:build <feature>
+/egm:build <feature>          ← run in a FRESH session, not the Elephant's (D20)
+  ├─ treat docs/designs/<feature>.md as the SOLE source of intent; assume no
+  │     prior conversation exists. If the doc is not enough to build from, that is
+  │     a defect in the doc — report it, do not reconstruct it from memory.
   ├─ require status ∈ {approved, building}; `building` ⇒ resume
   ├─ egm-branch check <feature> (exit 1 ⇒ branch carries another feature)
   ├─ status: building
@@ -363,6 +368,18 @@ isolation that makes `bootstrap` worth doing.
 **D18 — "Session" = one command invocation.** Confirmations re-fire per
 `/egm:build` or `/egm:fix` run. Simple, and it works for `fix`, which arms no marker.
 
+**D19b — `build` runs in a FRESH session, not the Elephant's.** When `design`
+approves a doc it stops and tells the human to run `/egm:build` in a new session;
+`design` never builds. Reasons, in order of weight: (1) it is the framework's own
+thesis — `sizeof(docs) << sizeof(code)` means the *document* carries intent, so if
+the builder needs the design conversation the doc failed the comprehension test it
+just passed; (2) it bounds context — the Elephant holds discovery, argument,
+drafts and every reviewer verdict, and stacking a 14-step build on top is exactly
+the context-exhaustion failure the critic identified; (3) it matches the article's
+Phase 4, which hands the finalized doc over rather than continuing. Cost: the
+human opens a new session — cheap, and cross-session resume already works
+(`status: building` + `.egm/state.json`), so a long build can span sessions too.
+
 ---
 
 ## Section 3 — Implementation Plan (PR-sized steps)
@@ -455,15 +472,21 @@ Files: `README.md`.
 - **Shell bypass:** `Bash` is unmatched, so a determined model can write source or
   remove the marker. The guard targets accidents.
 - **Helpers are not enforced:** skipping a script defeats its check (D5).
-- **Elephant context:** a long `build` accumulates the doc, diffs, and verdicts in
-  one session; compaction can erode it. `status: building` restores *where* it
-  stopped, not *why* earlier choices were made. Mitigation: the doc and the
-  per-round verdicts in `.egm/review/` are the durable record. Bounding this is v2.
+- **Session context:** largely designed out by D19b — `build` starts fresh from the
+  doc instead of inheriting the design conversation. A very long build can still
+  fill its own session; `status: building` plus `.egm/state.json` let it resume in
+  another one, and the doc plus `.egm/review/` remain the durable record of *why*.
 - **`fix` caps are per-invocation**; `.egm/state.json` is git-ignored.
 - **README accuracy is unverified**; `drift` checks existence, not correctness.
 
 ### Implementation-time confirmations
-- **C1 — Command namespace:** Step 8. *Fallback:* rename command files.
+- **C1 — ✅ resolved.** Plugin commands surface namespaced as `/egm:<name>`
+  (`/egm:init`, `/egm:design` both dispatched). Verified end-to-end on a trial
+  repo: discovery found the relevant modules unprompted, source writes were
+  refused mid-design, three reviewer verdicts landed in `.egm/review/` across two
+  rounds, and approval flipped `status: approved`, disarmed the marker, and
+  committed with a contiguous `EGM-Feature`/`EGM-Step: 0` trailer block that
+  git's own `%(trailers)` parser accepts. Nothing was pushed.
 - **C2 — ✅ resolved:** plugin agents dispatch as `egm:<name>`.
 - **C3 — ✅ resolved (live, post-restart).** `PreToolUse` blocks on **exit 2** and
   surfaces the guard's stderr to the model verbatim. Confirmed in a running

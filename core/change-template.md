@@ -21,17 +21,31 @@ result — how a reviewer confirms this change is correct>
 
 EGM-Feature: <feature-slug>
 EGM-Step: <k>
-Co-Authored-By: Claude <noreply@anthropic.com>
 ```
 
 ## Rules
 
-- **Write the trailers as one contiguous block** at the very end, with no blank
-  lines between them. Git only treats the *last contiguous block* as trailers, so
-  `git commit -m "msg" -m "EGM-Feature: x" -m "EGM-Step: 1"` inserts blank lines
-  and breaks `%(trailers)` parsing. Use a single `-m` with newlines. (`egm-branch
-  check` scans raw message lines so it tolerates loose placement, but other git
-  tooling will not.)
+- **The trailers form ONE contiguous block at the very end**, with no blank lines
+  inside it and **nothing appended after it**. Git only parses the *last*
+  contiguous block as trailers, so a single blank line silently orphans everything
+  above it:
+
+  ```
+  WRONG — invisible to %(trailers):        RIGHT:
+      EGM-Feature: note-search                 EGM-Feature: note-search
+      EGM-Step: 1                              EGM-Step: 1
+                     ← blank line breaks it
+      Some-Other-Trailer: x
+  ```
+
+  The usual causes are `git commit -m "msg" -m "EGM-Feature: x" -m "EGM-Step: 1"`
+  (git inserts a blank line between every `-m`) and appending an extra trailer
+  after a gap. Use a **single `-m` with newlines**, and keep any additional
+  trailers inside the same block.
+
+  Verify with `git log -1 --format='%(trailers:key=EGM-Feature,valueonly)'` — empty
+  output means the block is malformed. (`egm-branch check` scans raw message lines
+  so it still detects loose trailers, but standard git tooling will not.)
 - **`EGM-Feature`** = the feature slug (matches the design doc's frontmatter).
 - **`EGM-Step`** = the Section-3 step number. The **design doc commit is
   `EGM-Step: 0`**. Build steps are `1..n`.
